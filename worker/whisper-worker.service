@@ -1,0 +1,19 @@
+[Unit]
+Description=Whisper Worker
+After=network.target
+
+[Service]
+Type=simple
+User=whisper-worker
+Group=whisper-worker
+WorkingDirectory=/opt/whisper-worker
+ExecStart=/opt/whisper-worker/bin/whisp-worker -config /opt/whisper-worker/etc/config.yaml
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+Environment='HF_HOME=/models/huggingface'
+
+[Install]
+WantedBy=multi-user.target
