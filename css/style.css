@@ -1,0 +1,76 @@
+/* Eventuali personalizzazioni */
+.card {
+    border-radius: 12px;
+}
+#uploadProgress {
+    font-size: 0.85rem;
+}
+
+
+/* Limita altezza della lista task */
+#tasksContainer {
+    max-height: 70vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+/* Stile scrollbar (opzionale, solo per estetica) */
+#tasksContainer::-webkit-scrollbar {
+    width: 8px;
+}
+#tasksContainer::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 4px;
+}
+#tasksContainer::-webkit-scrollbar-thumb {
+    background: #888;
+    border-radius: 4px;
+}
+#tasksContainer::-webkit-scrollbar-thumb:hover {
+    background: #555;
+}
+
+/* La tabella rimane compatta */
+.table {
+    margin-bottom: 0;
+}
+
+
+.loading-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.8);
+    z-index: 9999;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+.loading-content {
+    color: white;
+    text-align: center;
+}
+
+
+.fs-7 { font-size: 0.8rem; }    
+
+.logo-font {
+    font-family: "Cinzel", serif  ;
+    font-size: 0.75rem;
+    line-height: 0.75rem;
+    font-style: normal;
+    font-optical-sizing: auto;
+}
+.app-title {
+    font-family: "Fredericka the Great", serif;
+    font-weight: 400;
+    font-style: normal;
+}
+
+.text-lightred { color: rgb(255, 180, 180); }
+.text-lightyellow { color: rgb(255, 255, 200); }
+.text-lightblue { color: rgb(200, 200, 255); }
+
+.
