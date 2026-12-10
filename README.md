@@ -3,7 +3,7 @@
 Applicazione web per accodare elaborazioni audio a una workstation Linux con GPU.
 Questa documentazione descrive il codice del pacchetto ricevuto il 4 novembre
 2026. La sezione finale propone l'evoluzione degli input: **il supporto ai bundle
-non è ancora implementato**. Il codice applicativo non è stato modificato.
+non è ancora implementato**. La scheda Trascrizione è stata successivamente aggiornata come descritto sotto.
 
 ## Struttura
 
@@ -24,6 +24,27 @@ non è ancora implementato**. Il codice applicativo non è stato modificato.
 Il pacchetto non è un'installazione autonoma: binari, pesi, ambienti Conda e parte
 di FFmpeg wasm sono stati intenzionalmente esclusi. Alcuni file sono segnaposto
 vuoti, compreso `webroot/data/datadb.db`.
+
+## Catalogo dei modelli di trascrizione
+
+La scheda Trascrizione usa una sola select, raggruppata per famiglia (WhisperX e
+Whisper). Il default è **WhisperX Large v3 Turbo**; la checkbox separata è stata
+rimossa. Lingue disponibili, rilevamento automatico e hint dipendono dal modello.
+Le varianti English fissano la lingua all'inglese.
+
+Il catalogo `webroot/config/transcription-models.json` definisce gli identificativi,
+le etichette, le famiglie, i profili linguistici condivisi e i valori di esecuzione.
+`options` è riservato alle future opzioni specifiche: attualmente è vuoto e non
+viene interpretato. Cohere non è ancora integrato; aggiungerlo richiederà anche
+l'esecutore e il supporto alle sue opzioni nel worker.
+
+Il PHP incorpora il catalogo nella dashboard e valida le nuove richieste tramite
+`webroot/lib/transcription_models.php`. Il browser invia `transcription_model_id`
+e la lingua; il server ricava `transcription`/`transcriptionx`, il nome del modello
+e la lingua attesi dagli script. L'output resta ZIP. I vecchi invii con `model`
+e `task_type` sono ancora accettati se corrispondono al catalogo; i task già
+accodati non cambiano. I valori sconosciuti sono rifiutati prima di salvare il file.
+Non occorre ricompilare o riconfigurare il worker.
 
 ## Flusso attuale
 
@@ -253,3 +274,4 @@ percorsi fuori directory, archivi sovradimensionati, errori di scrittura/DB e
 pulizia. Eseguire almeno un task precedente per ciascun motore interessato.
 Le inferenze GPU e la verifica completa della GUI richiedono l'installazione
 reale: non sono state eseguite durante questa analisi statica.
+

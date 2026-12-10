@@ -1,0 +1,195 @@
+{
+  "default_model": "whisperx-large-v3-turbo",
+  "languages": {
+    "it": {
+      "label": "🇮🇹 Italiano",
+      "worker_value": "Italian"
+    },
+    "en": {
+      "label": "🇬🇧 English",
+      "worker_value": "English"
+    },
+    "es": {
+      "label": "🇪🇸 Español",
+      "worker_value": "Spanish"
+    },
+    "fr": {
+      "label": "🇫🇷 Français",
+      "worker_value": "French"
+    },
+    "de": {
+      "label": "🇩🇪 Deutsch",
+      "worker_value": "German"
+    },
+    "ru": {
+      "label": "🇷🇺 Русский",
+      "worker_value": "Russian"
+    },
+    "uk": {
+      "label": "🇺🇦 Українська",
+      "worker_value": "Ukrainian"
+    },
+    "zh": {
+      "label": "🇨🇳 中文",
+      "worker_value": "Chinese"
+    },
+    "ja": {
+      "label": "🇯🇵 日本語",
+      "worker_value": "Japanese"
+    },
+    "pt": {
+      "label": "🇵🇹 Português",
+      "worker_value": "Portuguese"
+    },
+    "ar": {
+      "label": "🇸🇦 العربية",
+      "worker_value": "Arabic"
+    }
+  },
+  "language_profiles": {
+    "multilingual": {
+      "auto_detect": true,
+      "languages": [
+        "it",
+        "en",
+        "es",
+        "fr",
+        "de",
+        "ru",
+        "uk",
+        "zh",
+        "ja",
+        "pt",
+        "ar"
+      ]
+    },
+    "english": {
+      "auto_detect": false,
+      "languages": [
+        "en"
+      ]
+    }
+  },
+  "models": [
+    {
+      "id": "whisperx-large-v3-turbo",
+      "label": "WhisperX Large v3 Turbo",
+      "family": "WhisperX",
+      "task_type": "transcriptionx",
+      "model": "turbo",
+      "language_profile": "multilingual",
+      "hint": "Trascrizione con allineamento dei timestamp a livello di parola.",
+      "options": []
+    },
+    {
+      "id": "whisperx-large-v3",
+      "label": "WhisperX Large v3",
+      "family": "WhisperX",
+      "task_type": "transcriptionx",
+      "model": "large-v3",
+      "language_profile": "multilingual",
+      "hint": "Trascrizione con allineamento dei timestamp a livello di parola.",
+      "options": []
+    },
+    {
+      "id": "whisperx-medium",
+      "label": "WhisperX Medium",
+      "family": "WhisperX",
+      "task_type": "transcriptionx",
+      "model": "medium",
+      "language_profile": "multilingual",
+      "hint": "Trascrizione con allineamento dei timestamp a livello di parola.",
+      "options": []
+    },
+    {
+      "id": "whisperx-medium-en",
+      "label": "WhisperX Medium English",
+      "family": "WhisperX",
+      "task_type": "transcriptionx",
+      "model": "medium.en",
+      "language_profile": "english",
+      "hint": "Trascrizione con allineamento dei timestamp a livello di parola. Solo inglese.",
+      "options": []
+    },
+    {
+      "id": "whisperx-small",
+      "label": "WhisperX Small",
+      "family": "WhisperX",
+      "task_type": "transcriptionx",
+      "model": "small",
+      "language_profile": "multilingual",
+      "hint": "Trascrizione con allineamento dei timestamp a livello di parola.",
+      "options": []
+    },
+    {
+      "id": "whisperx-small-en",
+      "label": "WhisperX Small English",
+      "family": "WhisperX",
+      "task_type": "transcriptionx",
+      "model": "small.en",
+      "language_profile": "english",
+      "hint": "Trascrizione con allineamento dei timestamp a livello di parola. Solo inglese.",
+      "options": []
+    },
+    {
+      "id": "whisper-large-v3-turbo",
+      "label": "Whisper Large v3 Turbo",
+      "family": "Whisper",
+      "task_type": "transcription",
+      "model": "turbo",
+      "language_profile": "multilingual",
+      "hint": "Trascrizione con Whisper.",
+      "options": []
+    },
+    {
+      "id": "whisper-large-v3",
+      "label": "Whisper Large v3",
+      "family": "Whisper",
+      "task_type": "transcription",
+      "model": "large-v3",
+      "language_profile": "multilingual",
+      "hint": "Trascrizione con Whisper.",
+      "options": []
+    },
+    {
+      "id": "whisper-medium",
+      "label": "Whisper Medium",
+      "family": "Whisper",
+      "task_type": "transcription",
+      "model": "medium",
+      "language_profile": "multilingual",
+      "hint": "Trascrizione con Whisper.",
+      "options": []
+    },
+    {
+      "id": "whisper-medium-en",
+      "label": "Whisper Medium English",
+      "family": "Whisper",
+      "task_type": "transcription",
+      "model": "medium.en",
+      "language_profile": "english",
+      "hint": "Trascrizione con Whisper. Solo inglese.",
+      "options": []
+    },
+    {
+      "id": "whisper-small",
+      "label": "Whisper Small",
+      "family": "Whisper",
+      "task_type": "transcription",
+      "model": "small",
+      "language_profile": "multilingual",
+      "hint": "Trascrizione con Whisper.",
+      "options": []
+    },
+    {
+      "id": "whisper-small-en",
+      "label": "Whisper Small English",
+      "family": "Whisper",
+      "task_type": "transcription",
+      "model": "small.en",
+      "language_profile": "english",
+      "hint": "Trascrizione con Whisper. Solo inglese.",
+      "options": []
+    }
+  ]
+}

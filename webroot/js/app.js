@@ -1,6 +1,7 @@
 $(document).ready(async function() {
 
     let currentTaskType = 'transcription';
+    window.transcriptionModels.initialize();
     
     const csrfToken = $('meta[name="csrf-token"]').attr('content');
 
@@ -538,12 +539,8 @@ $(document).ready(async function() {
             case 'transcription':
             default:
 
-                if ($('#useWhisperX').is(':checked')) {
-                    currentTaskType = 'transcriptionx';
-                }
-
+                formData.append('transcription_model_id', $('#transcriptionModelSelect').val());
                 taskOptions = {
-                    model: $('#transcriptionModelSelect').val(),
                     language: $('#transcriptionLanguageSelect').val(),
                     output_format: 'zip',
                 };
@@ -634,11 +631,11 @@ $(document).ready(async function() {
                 }, window.uploadTimeout );
             },
 
-            error: function() {
+            error: function(xhr) {
 
                 $('#uploadProgress').html(
                     '<span class="text-danger">' +
-                    'Errore di rete o server.' +
+                    escapeHtml(xhr.responseJSON?.error || 'Errore di rete o server.') +
                     '</span>'
                 );
 
@@ -698,3 +695,4 @@ $(document).ready(async function() {
     }
 
 });
+

@@ -2,6 +2,7 @@
 
 require_once dirname(__DIR__) . '/config.inc.php';
 require_once dirname(__DIR__) . '/lib/common.php';
+require_once dirname(__DIR__) . '/lib/transcription_models.php';
 
 session_start();
 
@@ -94,19 +95,26 @@ switch ($taskType) {
     case 'transcription':
     case 'transcriptionx':
     default:
-        if ($taskType != 'transcription' && $taskType != 'transcriptionx') $taskType = 'transcription';
-
-        if (!isset($taskOptions['model']) || $taskOptions['model'] === '') {
-            // $taskOptions['model'] = $_POST['model'] ?? 'turbo';
-            $taskOptions['model'] = 'turbo';
+        if ($taskType !== 'transcription' && $taskType !== 'transcriptionx') {
+            http_response_code(400);
+            echo json_encode(['error' => 'Tipo di task non valido']);
+            exit;
         }
-
         if (!array_key_exists('language', $taskOptions)) {
             $taskOptions['language'] = $_POST['language'] ?? '';
         }
-
-        if (!isset($taskOptions['output_format']) || $taskOptions['output_format'] === '') {
-            $taskOptions['output_format'] = 'zip';
+        try {
+            $resolved = resolveTranscriptionRequest(
+                $_POST['transcription_model_id'] ?? null,
+                $taskType,
+                $taskOptions
+            );
+            $taskType = $resolved['task_type'];
+            $taskOptions = $resolved['task_options'];
+        } catch (InvalidArgumentException $e) {
+            http_response_code(400);
+            echo json_encode(['error' => $e->getMessage()]);
+            exit;
         }
         break;
 }
@@ -249,3 +257,4 @@ echo json_encode([
     'ok' => true,
     'task_id' => $taskId
 ]);
+

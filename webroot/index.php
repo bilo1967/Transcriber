@@ -1,6 +1,7 @@
 <?php
 require_once 'config.inc.php';
 require_once 'lib/common.php';
+require_once __DIR__ . '/lib/transcription_models.php';
 session_start();
 
 // Genera o recupera il token CSRF
@@ -83,4 +84,6 @@ echo renderTemplate('tpl/index.tpl', [
     'poll_interval' => $poll_interval,
     'upload_timeout' => $upload_timeout,
     'csrf_token' => $csrf_token,
+    'transcription_catalog' => json_encode(transcriptionCatalog(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE),
 ]);
+

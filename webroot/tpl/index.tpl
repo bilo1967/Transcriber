@@ -38,7 +38,10 @@
     <link href="css/style.css" rel="stylesheet">
     <script src="js/ffmpeg-tools.js"></script>
     <script src="js/common.js"></script>
+    <script src="js/transcription-models.js"></script>
     <script src="js/app.js"></script>
+
+    <script type="application/json" id="transcriptionCatalog">{{transcription_catalog}}</script>
 
     <!-- Costanti trasferite dal file di configurazione -->
     <script>
@@ -135,7 +138,7 @@ $(document).ready(() => {
       <div class="card-body d-flex justify-content-between align-items-center px-0 pt-0">
           <h2 class="lh-1">
               <span class="app-title">DIT.Lab Transcriber</span><br/>
-              <span class="fs-6 fw-lighter">Trascrizioni A/V con OpenAI-Whisper e isolamento vocale avanzato</span>
+              <span class="fs-6 fw-lighter">Trascrizioni audio/video e isolamento vocale avanzato</span>
           </h2>
           <div>
               <span class="me-3">Benvenuto, <strong id="username">{{user}}</strong></span>
@@ -161,7 +164,7 @@ $(document).ready(() => {
                         data-bs-target=".transcription-panel"
                         data-bs-toggle="tooltip"
                         data-bs-placement="top" 
-                        title="Trascivi la voce usando OpenAI Whisper. Il modello neurale funziona meglio con un audio pulito. Puoi applicare i filtri per migliorare la qualità dell'audio.">Trascrizione</button>
+                        title="Trascrivi la voce con il modello selezionato. Il modello neurale funziona meglio con un audio pulito. Puoi applicare i filtri per migliorare la qualità dell'audio.">Trascrizione</button>
                     </li>
                     <li class="nav-item">
                       <button 
@@ -268,46 +271,14 @@ $(document).ready(() => {
                       class="tab-pane show fade active transcription-panel position-absolute w-100">
                         
                         <div class="mb-2">
-                            <div class="w-100 d-flex">
-                            <label for="transcriptionModelSelect" class="form-label fw-medium"><i class="bi bi-openai"></i> Modello Whisper</label>
-<div class="ms-auto">
-
-                                <input class="form-check-input" type="checkbox" value="" id="useWhisperX" checked>
-                                <label class="form-check-label" for="useWhisperX">
-                                  Usa WhisperX
-                                </label>
-
-
-
-</div>
-                            </div>
-                            <select id="transcriptionModelSelect" class="form-select">
-                                <option value="small">small</option>
-                                <option value="small.en">small.en (solo inglese)</option>
-                                <option value="medium">medium</option>
-                                <option value="medium.en">medium.en (solo inglese)</option>
-                                <option value="turbo" selected>large v3 turbo</option>
-                                <option value="large-v3">large v3</option>
-                            </select>
+                            <label for="transcriptionModelSelect" class="form-label fw-medium"><i class="bi bi-soundwave"></i> Modello</label>
+                            <select id="transcriptionModelSelect" class="form-select"></select>
                         </div>
                         <div class="mb-2">
                             <label for="transcriptionLanguageSelect" class="form-label fw-medium"><i class="bi bi-translate"></i> Lingua</label>
-                            <select id="transcriptionLanguageSelect" class="form-select">
-                                <option value="" selected>Automatico (rilevamento automatico)</option>
-                                <option value="Italian">🇮🇹 Italiano</option>
-                                <option value="English">🇬🇧 English</option>
-                                <option value="Spanish">🇪🇸 Español</option>
-                                <option value="French">🇫🇷 Français</option>
-                                <option value="German">🇩🇪 Deutsch</option>
-                                <option value="Russian">🇷🇺 Русский</option>
-                                <option value="Ukranian">🇺🇦 Укрaïнська Мо́ва</option>
-                                <option value="Chinese">🇨🇳 中文</option>
-                                <option value="Japanese">🇯🇵 日本語</option>
-                                <option value="Portuguese">🇵🇹 Português</option>
-                                <option value="Arabic">🇸🇦 العربية</option>
-                            </select>
+                            <select id="transcriptionLanguageSelect" class="form-select"></select>
                         </div>
-                        
+                        <div id="transcriptionExtraOptions"></div>
                     </div>
                     <!-- end: pannello trascrizioni -->
 
@@ -517,7 +488,7 @@ $(document).ready(() => {
     <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
   </div>
   <div class="offcanvas-body">
-        <p>Trascrivi un video o un audio usando OpenAI Whisper.</p>
+        <p>Trascrivi un video o un audio scegliendo il modello dal menu.</p>
         <p>Per effettuare una trascrizione:</p>
         <ul>
         <li><b>Seleziona il video o l'audio da trascrivere.</b><br>
@@ -527,13 +498,13 @@ $(document).ready(() => {
         Il modello <i>large v3 turbo</i> è il più veloce tra quelli a disposizione ed ha una precisione molto simile a quella del modello <i>large v3</i>, che è il più preciso.
         </li>
         <li><b>Scegli la lingua.</b><br>
-        Puoi lasciare il riconoscimento automatico, ma ricordca che si basa sui primi secondi di parlato. Fai attenzione quindi che l'audio non inizi con una lingua diversa.
+        Puoi lasciare il riconoscimento automatico, ma ricorda che si basa sui primi secondi di parlato. Fai attenzione quindi che l'audio non inizi con una lingua diversa.
         </i>
         <li><b>Avvia il task e attendi l’elaborazione.</b><br>
         Il risultato dell'elaborazione è un file ZIP con la trascrizione in vari formati testuali.
         </li>
         </ul>
-        <p>Puoi selezionare <b>Usa WhisperX</b> per avere i timestamp a livello di parola con precisione del millisecondo. WhisperX è un'implementazione alternativa a quella di OpenAI, che usa gli stessi modelli integrati da uno neurale per l'allineamento. Trattandosi di un'implementazione diversa, anche i risultati della trascrizione possono essere leggermente diversi.</p>
+        <p>Le voci <b>WhisperX</b> includono l’allineamento dei timestamp a livello di parola. Le voci <b>Whisper</b> usano l’implementazione originale. Entrambe impiegano i modelli Whisper, ma i risultati possono differire. Le varianti <b>English</b> trascrivono soltanto l’inglese: la lingua viene impostata automaticamente.</p>
         
         
   </div>
@@ -542,3 +513,4 @@ $(document).ready(() => {
 
 </body>
 </html>
+
