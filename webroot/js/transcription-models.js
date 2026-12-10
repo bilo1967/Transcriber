@@ -14,20 +14,32 @@
                 modelSelect.append(group);
                 groups.set(model.family, group);
             }
-            groups.get(model.family).append(new Option(model.label, model.id));
+            const option = new Option(model.label, model.id);
+            option.disabled = model.enabled !== true;
+            groups.get(model.family).append(option);
         }
-        modelSelect.value = catalog.default_model;
+        const enabledModels = catalog.models.filter(model => model.enabled === true);
+        const defaultModel = enabledModels.find(model => model.id === catalog.default_model) || enabledModels[0];
+        modelSelect.value = defaultModel?.id || '';
+        modelSelect.disabled = enabledModels.length === 0;
 
-        const selectedModel = () => catalog.models.find(model => model.id === modelSelect.value);
+        const selectedModel = () => enabledModels.find(model => model.id === modelSelect.value);
         const tooltip = new bootstrap.Tooltip(modelSelect, {
-            title: selectedModel().hint,
+            title: selectedModel()?.hint || 'Nessun modello disponibile',
             trigger: 'hover focus',
             placement: 'right'
         });
 
         function updateLanguages() {
             const previous = languageSelect.value;
+            // Anche se il default è disabilitato, scegli sempre una voce utilizzabile.
+            if (!selectedModel()) modelSelect.value = defaultModel?.id || '';
             const model = selectedModel();
+            if (!model) {
+                languageSelect.replaceChildren();
+                languageSelect.disabled = true;
+                return;
+            }
             const profile = catalog.language_profiles[model.language_profile];
             languageSelect.replaceChildren();
             if (profile.auto_detect) {

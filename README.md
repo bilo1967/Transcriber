@@ -34,9 +34,15 @@ Le varianti English fissano la lingua all'inglese.
 
 Il catalogo `webroot/config/transcription-models.json` definisce gli identificativi,
 le etichette, le famiglie, i profili linguistici condivisi e i valori di esecuzione.
+Ogni modello ha `enabled`: con `true` è selezionabile, con `false` resta visibile
+ma disabilitato ed è rifiutato dal backend, anche con il vecchio formato di invio.
+Se il default è disabilitato, viene selezionato il primo modello abilitato.
+Le voci non ancora integrate possono contenere soltanto identificativo, etichetta,
+famiglia, hint e `enabled: false`; non devono dichiarare capacità di esecuzione.
 `options` è riservato alle future opzioni specifiche: attualmente è vuoto e non
-viene interpretato. Cohere non è ancora integrato; aggiungerlo richiederà anche
-l'esecutore e il supporto alle sue opzioni nel worker.
+viene interpretato. Il gruppo CohereLabs elenca `cohere-transcribe-2.0` e
+`cohere-transcribe-2.0-nano`, entrambi disabilitati. Prima di abilitarli occorre
+completare profili linguistici, esecutore e supporto alle opzioni nel worker.
 
 Il PHP incorpora il catalogo nella dashboard e valida le nuove richieste tramite
 `webroot/lib/transcription_models.php`. Il browser invia `transcription_model_id`

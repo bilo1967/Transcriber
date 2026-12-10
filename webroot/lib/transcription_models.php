@@ -31,7 +31,7 @@ function resolveTranscriptionRequest($modelId, $taskType, array $options) {
         $legacyModel = $options['model'] ?? 'turbo';
         if ($legacyModel === '') $legacyModel = 'turbo';
         foreach ($catalog['models'] as $model) {
-            if ($model['task_type'] === $taskType && $model['model'] === $legacyModel) {
+            if (($model['task_type'] ?? null) === $taskType && ($model['model'] ?? null) === $legacyModel) {
                 $selected = $model;
                 break;
             }
@@ -39,6 +39,10 @@ function resolveTranscriptionRequest($modelId, $taskType, array $options) {
     }
     if ($selected === null) {
         throw new InvalidArgumentException('Modello di trascrizione non disponibile');
+    }
+
+    if (($selected['enabled'] ?? false) !== true) {
+        throw new InvalidArgumentException('Modello di trascrizione disabilitato');
     }
 
     $profile = $catalog['language_profiles'][$selected['language_profile']];

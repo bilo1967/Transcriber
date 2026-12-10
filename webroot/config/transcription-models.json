@@ -73,6 +73,7 @@
   "models": [
     {
       "id": "whisperx-large-v3-turbo",
+      "enabled": true,
       "label": "WhisperX Large v3 Turbo",
       "family": "WhisperX",
       "task_type": "transcriptionx",
@@ -83,6 +84,7 @@
     },
     {
       "id": "whisperx-large-v3",
+      "enabled": true,
       "label": "WhisperX Large v3",
       "family": "WhisperX",
       "task_type": "transcriptionx",
@@ -93,6 +95,7 @@
     },
     {
       "id": "whisperx-medium",
+      "enabled": true,
       "label": "WhisperX Medium",
       "family": "WhisperX",
       "task_type": "transcriptionx",
@@ -103,6 +106,7 @@
     },
     {
       "id": "whisperx-medium-en",
+      "enabled": true,
       "label": "WhisperX Medium English",
       "family": "WhisperX",
       "task_type": "transcriptionx",
@@ -113,6 +117,7 @@
     },
     {
       "id": "whisperx-small",
+      "enabled": true,
       "label": "WhisperX Small",
       "family": "WhisperX",
       "task_type": "transcriptionx",
@@ -123,6 +128,7 @@
     },
     {
       "id": "whisperx-small-en",
+      "enabled": true,
       "label": "WhisperX Small English",
       "family": "WhisperX",
       "task_type": "transcriptionx",
@@ -133,6 +139,7 @@
     },
     {
       "id": "whisper-large-v3-turbo",
+      "enabled": true,
       "label": "Whisper Large v3 Turbo",
       "family": "Whisper",
       "task_type": "transcription",
@@ -143,6 +150,7 @@
     },
     {
       "id": "whisper-large-v3",
+      "enabled": true,
       "label": "Whisper Large v3",
       "family": "Whisper",
       "task_type": "transcription",
@@ -153,6 +161,7 @@
     },
     {
       "id": "whisper-medium",
+      "enabled": true,
       "label": "Whisper Medium",
       "family": "Whisper",
       "task_type": "transcription",
@@ -163,6 +172,7 @@
     },
     {
       "id": "whisper-medium-en",
+      "enabled": true,
       "label": "Whisper Medium English",
       "family": "Whisper",
       "task_type": "transcription",
@@ -173,6 +183,7 @@
     },
     {
       "id": "whisper-small",
+      "enabled": true,
       "label": "Whisper Small",
       "family": "Whisper",
       "task_type": "transcription",
@@ -183,12 +194,29 @@
     },
     {
       "id": "whisper-small-en",
+      "enabled": true,
       "label": "Whisper Small English",
       "family": "Whisper",
       "task_type": "transcription",
       "model": "small.en",
       "language_profile": "english",
       "hint": "Trascrizione con Whisper. Solo inglese.",
+      "options": []
+    },
+    {
+      "id": "cohere-transcribe-2.0",
+      "enabled": false,
+      "label": "Cohere Transcribe 2.0",
+      "family": "CohereLabs",
+      "hint": "Non ancora disponibile: integrazione in preparazione.",
+      "options": []
+    },
+    {
+      "id": "cohere-transcribe-2.0-nano",
+      "enabled": false,
+      "label": "Cohere Transcribe 2.0 Nano",
+      "family": "CohereLabs",
+      "hint": "Non ancora disponibile: integrazione in preparazione.",
       "options": []
     }
   ]
