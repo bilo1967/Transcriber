@@ -1,0 +1,65 @@
+api:
+  dequeue_url: "https://transcribe.ditlab.it/api/dequeue.php"
+  webhook_url: "https://transcribe.ditlab.it/api/webhook.php"
+  api_key: "YOURAPIKEYGOESHERE"
+
+worker:
+  work_dir: "/tmp/whisp_worker_data"
+  poll_interval_seconds: 5
+  task_timeout_seconds: 9600
+  download_timeout_seconds: 300
+  verbose: false
+
+ffmpeg:
+  filters:
+    NoiseReduction: "afftdn=nr=30:nf=-25:nt=w"
+    NormalizeVolume: "loudnorm=I=-16:TP=-1.5:LRA=11"
+
+tasks:
+
+
+  transcription:
+    script: "/opt/whisper-worker/scripts/whisper_process.sh"
+    default_output_extension: ".zip"
+    audio_prep:
+      sample_rate: 16000
+      channels: 1
+      format: wav
+
+  # Come transcription, ma usa WhisperX
+  transcriptionx:
+    script: "/opt/whisper-worker/scripts/whisperx_process.sh"
+    default_output_extension: ".zip"
+    audio_prep:
+      sample_rate: 16000
+      channels: 1
+      format: wav
+
+  denoise:
+    script: "/opt/whisper-worker/scripts/deepfilter_process.sh"
+    default_output_extension: ".m4a"
+    audio_prep:
+      sample_rate: 44100
+      channels: 1
+
+  demucs:
+    script: "/opt/whisper-worker/scripts/separation_process.sh"
+    default_output_extension: ".zip"
+
+  demucs2:
+    script: "/opt/whisper-worker/scripts/demucs_process.sh"
+    default_output_extension: ".zip"
+    audio_prep:
+      sample_rate: 44100
+      channels: 2
+
+  omnivoice:
+    script: "/opt/whisper-worker/scripts/omnivoice_process.sh"
+    default_output_extension: ".mp3"
+    audio_prep:
+      sample_rate: 24000
+      channels: 1
+
+  # esempio di task che non richiede audio
+  text_analysis:
+    script: "/opt/whisper-worker/scripts/analyze_text.sh"
