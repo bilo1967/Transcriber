@@ -9,6 +9,8 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      go_error: ${{ steps.go.outputs.error }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v6
@@ -35,14 +37,16 @@ jobs:
       - name: Format Go sources
         run: |
           gofmt -w worker/*.go
-          python3 -c 'import json,pathlib; print("FORMATTED_GO_JSON=" + json.dumps({str(p): p.read_text() for p in pathlib.Path("worker").glob("*.go")}))'
       - name: Go checks and build
+        id: go
         working-directory: worker
         run: |
-          gofmt -w *.go
-          go test -race ./...
-          go vet ./...
-          go build -o ../release/bin/whisp-worker .
+          set +e
+          { go test -race ./... && go vet ./... && go build -o ../release/bin/whisp-worker .; } > ../.ci-go-checks.log 2>&1
+          result=$?
+          cat ../.ci-go-checks.log
+          python3 -c 'import os,pathlib; lines=pathlib.Path("../.ci-go-checks.log").read_text().splitlines(); errors=[s.strip() for s in lines if ".go:" in s]; text=" | ".join(errors or lines[-3:])[:220]; open(os.environ["GITHUB_OUTPUT"],"a").write("error="+text+"\n")'
+          exit "$result"
       - name: Package worker update
         run: |
           mkdir -p release/etc release/scripts release/python_scripts
@@ -55,3 +59,11 @@ jobs:
         with:
           name: whisper-worker-update-linux-amd64
           path: release/
+
+  diagnostics:
+    needs: test
+    if: always() && needs.test.result == 'failure' && needs.test.outputs.go_error != ''
+    name: ${{ needs.test.outputs.go_error }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo 'The Go validation failure is shown in this job name; full output is in the test log.'

@@ -292,8 +292,7 @@
           "enum": [
             "m4a",
             "wav",
-            "mp3",
-            "weba"
+            "mp3"
           ]
         },
         "ffmpeg_filters": {
@@ -335,8 +334,18 @@
           "max_length": 128,
           "default": "mp3",
           "enum": [
-            "mp3"
+            "mp3",
+            "wav",
+            "m4a"
           ]
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "k2-fsa/OmniVoice"
+          ],
+          "default": "k2-fsa/OmniVoice",
+          "max_length": 128
         }
       },
       "inputs": {

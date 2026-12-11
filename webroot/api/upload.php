@@ -156,6 +156,7 @@ try {
         'source' => $_POST['original_name'] ?? $originalName,
         'voice_reference' => $_POST['voice_reference_original_name'] ?? ($_FILES['voice_reference']['name'] ?? ''),
     ]);
+    $originalName = basename(str_replace('\\', '/', $_POST['original_name'] ?? $originalName));
 } catch (Throwable $e) {
     @unlink($storedPath);
     http_response_code($e instanceof InvalidArgumentException ? 400 : 500);
