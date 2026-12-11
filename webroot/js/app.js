@@ -2,7 +2,12 @@ $(document).ready(async function() {
 
     let currentTaskType = 'transcription';
     window.transcriptionModels.initialize();
-    
+    const updateReference = () => {
+        const supported = currentTaskType === 'demucs' && $('#demucsModelSelect').val() === 'voxlock';
+        $('#voiceReferencePanel').toggleClass('d-none', !supported);
+    };
+    $('#demucsModelSelect').on('change', updateReference);
+
     const csrfToken = $('meta[name="csrf-token"]').attr('content');
 
 
@@ -18,7 +23,8 @@ $(document).ready(async function() {
         $(this).addClass('active');
 
         currentTaskType = $(this).data('task-type') || 'transcription';
-        
+
+        updateReference();
         switch(currentTaskType) {
         case 'denoise':
         case 'demucs':
@@ -38,7 +44,7 @@ $(document).ready(async function() {
 
 
         /*
-         * Bootstrap non onora correttamente i selettori indicati nel target dei 
+         * Bootstrap non onora correttamente i selettori indicati nel target dei
          * nav-link quando indicano più elementi. Quando si clicca su un nav-link,
          * viene selezionato solo il primo. Questa è la mia soluzione.
          */
@@ -49,8 +55,8 @@ $(document).ready(async function() {
         requestAnimationFrame(() => {
             $(`${targetSelector}.tab-pane`).addClass('show');
         });
-        
-        
+
+
     });
 
     // --------------------------------------------------
@@ -202,6 +208,7 @@ $(document).ready(async function() {
                                 break;
                             case 'transcription':
                             case 'transcriptionx':
+                            case 'cohere':
                                 icon = 'bi-file-earmark-zip text-lightyellow';
                                 break;
                             default:
@@ -390,6 +397,98 @@ $(document).ready(async function() {
             return;
         }
 
+        const submittedTaskType = currentTaskType;
+        const formData = new FormData();
+        formData.append('original_name', file.name);
+        const referenceFile = $('#voiceReferenceInput')[0].files[0];
+        if (submittedTaskType === 'demucs' && $('#demucsModelSelect').val() === 'voxlock' && referenceFile) {
+            formData.append('voice_reference', referenceFile);
+            formData.append('voice_reference_original_name', referenceFile.name);
+        }
+        // --------------------------------------------
+        // Generic task model
+        // --------------------------------------------
+
+
+        let taskOptions = {};
+
+
+        switch (submittedTaskType) {
+
+            case 'demucs':
+
+                taskOptions = {
+                    model: $('#demucsModelSelect').val() || 'htdemucs',
+                    output_format: 'zip',
+                    mp3_bitrate: parseInt($('#demucsBitrate').val(), 10)*1 || 256,
+                    force_mono: $('#demucsForceMono').is(':checked'),
+                };
+
+                break;
+
+            case 'denoise':
+
+                taskOptions = {
+                    model: $('#denoiseModelSelect').val() || 'DeepFilterNet3',
+                    post_filter: $('#denoisePostFilter').is(':checked'),
+                    output_format: $('#denoiseOutputFormat').val() || 'm4a',
+                };
+
+                break;
+
+            case 'omnivoice':
+
+                taskOptions = {
+                    ref_text: $('#omnivoiceRefText').val() || '',
+                    text: $('#omnivoiceText').val() || 'Non hai indicato nessun testo da riprodurre!',
+                };
+
+                break;
+
+
+            case 'transcription':
+            default:
+
+                formData.append('transcription_model_id', $('#transcriptionModelSelect').val());
+                taskOptions = {
+                    language: $('#transcriptionLanguageSelect').val(),
+                    output_format: 'zip',
+                };
+
+                document.querySelectorAll('#transcriptionExtraOptions [data-option-name]').forEach(control => {
+                    taskOptions[control.dataset.optionName] = control.value;
+                });
+                break;
+        }
+
+        formData.append(
+            'task_type',
+            submittedTaskType
+        );
+
+
+        // Filtri ffmpeg
+        const filters = [];
+
+        // Flag riduzione rumori di fondo
+        if ($('#noiseReduction').is(':checked')) filters.push('NoiseReduction');
+
+        // Flag normalizzazione volume
+        if ($('#normalizeVolume').is(':checked')) filters.push('NormalizeVolume');
+
+        if (submittedTaskType !== 'omnivoice' && filters.length > 0) taskOptions['ffmpeg_filters'] = filters.join(',');
+
+
+
+        console.log("Task options:", taskOptions);
+
+
+
+        formData.append(
+            'task_options',
+            JSON.stringify(taskOptions)
+        );
+
         const allowed = [
             'mp3',
             'mp4',
@@ -471,8 +570,6 @@ $(document).ready(async function() {
             return;
         }
 
-        const formData = new FormData();
-
         if (needsExtraction) {
 
             const baseName =
@@ -488,93 +585,6 @@ $(document).ready(async function() {
 
             formData.append('file', fileToUpload);
         }
-
-        // --------------------------------------------
-        // Generic task model
-        // --------------------------------------------
-
-        /*
-        formData.append(
-            'task_type',
-            currentTaskType
-        );
-        */
-
-        let taskOptions = {};
-        
-
-        switch (currentTaskType) {
-
-            case 'demucs':
-
-                taskOptions = {
-                    model: $('#demucsModelSelect').val() || 'htdemucs',
-                    output_format: 'zip',
-                    mp3_bitrate: parseInt($('#demucsBitrate').val(), 10)*1 || 256,
-                    force_mono: $('#demucsForceMono').is(':checked'),
-                };
-
-                break;
-
-            case 'denoise':
-
-                taskOptions = {
-                    model: $('#denoiseModelSelect').val() || 'DeepFilterNet3',
-                    post_filter: $('#denoisePostFilter').is(':checked'),
-                    output_format: $('#denoiseOutputFormat').val() || 'm4a',
-                };
-
-                break;
-
-            case 'omnivoice':
-
-                taskOptions = {
-                    ref_text: $('#omnivoiceRefText').val() || '',
-                    text: $('#omnivoiceText').val() || 'Non hai indicato nessun testo da riprodurre!',
-                };
-
-                break;
-
-
-            case 'transcription':
-            default:
-
-                formData.append('transcription_model_id', $('#transcriptionModelSelect').val());
-                taskOptions = {
-                    language: $('#transcriptionLanguageSelect').val(),
-                    output_format: 'zip',
-                };
-
-                break;
-        }
-
-        formData.append(
-            'task_type',
-            currentTaskType
-        );
-        
-        
-        // Filtri ffmpeg
-        const filters = [];
-        
-        // Flag riduzione rumori di fondo
-        if ($('#noiseReduction').is(':checked')) filters.push('NoiseReduction');
-        
-        // Flag normalizzazione volume
-        if ($('#normalizeVolume').is(':checked')) filters.push('NormalizeVolume');
-        
-        if (filters.length > 0) taskOptions['ffmpeg_filters'] = filters.join(',');
-
-
-        
-        console.log("Task options:", taskOptions);
-
-
-
-        formData.append(
-            'task_options',
-            JSON.stringify(taskOptions)
-        );
 
         if (duration !== null) {
             formData.append('duration', duration);
@@ -603,6 +613,7 @@ $(document).ready(async function() {
 
                     // Reset del campo di input nascosto e della label visibile
                     $('#fileInput').val('');
+                    $('#voiceReferenceInput').val('');
                     $('#fileLabel').text('Nessun file selezionato');
 
                     resetUploadButton();
@@ -695,4 +706,3 @@ $(document).ready(async function() {
     }
 
 });
-

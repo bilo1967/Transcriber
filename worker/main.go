@@ -34,6 +34,10 @@ func main() {
 		log.Fatalf("Failed to parse config: %v", err)
 	}
 
+	if err := loadSchemas(*configPath); err != nil {
+		log.Fatalf("Invalid task configuration: %v", err)
+	}
+
 	if *verboseFlag {
 		config.Worker.Verbose = true
 	}

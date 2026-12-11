@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+ "context"
 	"fmt"
 	"io"
 	"log"
@@ -65,7 +66,7 @@ func downloadFile(
 		Timeout: time.Duration(timeoutSec) * time.Second,
 	}
 
-	req, err := http.NewRequest("GET", url, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return err
 	}
@@ -90,9 +91,10 @@ func downloadFile(
 
 	defer out.Close()
 
-	_, err = io.Copy(out, resp.Body)
-
-	return err
+	if resp.ContentLength > maxBytes { return fmt.Errorf("input archive too large") }
+ n, err := io.Copy(out, io.LimitReader(resp.Body, maxBytes+1))
+ if n > maxBytes { return fmt.Errorf("input archive too large") }
+ return err
 }
 
 func sendErrorResult(task *Task, start time.Time, errMsg string) {

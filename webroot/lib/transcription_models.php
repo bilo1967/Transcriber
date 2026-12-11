@@ -65,17 +65,10 @@ function resolveTranscriptionRequest($modelId, $taskType, array $options) {
         throw new InvalidArgumentException('Lingua non supportata dal modello selezionato');
     }
 
-    // Invia al worker solo le opzioni pertinenti e già supportate.
-    $resolved = [
-        'model' => $selected['model'],
-        'language' => $languageId === null ? '' : $catalog['languages'][$languageId]['worker_value'],
-        'output_format' => 'zip',
-    ];
-    if (isset($options['ffmpeg_filters'])) {
-        if (!is_string($options['ffmpeg_filters'])) {
-            throw new InvalidArgumentException('Filtri audio non validi');
-        }
-        $resolved['ffmpeg_filters'] = $options['ffmpeg_filters'];
-    }
+    // Preserve declared options; the shared schema rejects unknown parameters.
+    $resolved = $options;
+    $resolved['model'] = $selected['model'];
+    $resolved['language'] = $languageId === null ? '' : $catalog['languages'][$languageId]['worker_value'];
+    $resolved['output_format'] = 'zip';
     return ['task_type' => $selected['task_type'], 'task_options' => $resolved];
 }

@@ -3,6 +3,8 @@
 require_once dirname(__DIR__) . '/config.inc.php';
 require_once dirname(__DIR__) . '/lib/common.php';
 require_once dirname(__DIR__) . '/lib/transcription_models.php';
+require_once dirname(__DIR__) . '/lib/task_schema.php';
+require_once dirname(__DIR__) . '/lib/input_bundle.php';
 
 session_start();
 
@@ -94,8 +96,9 @@ switch ($taskType) {
 
     case 'transcription':
     case 'transcriptionx':
+    case 'cohere':
     default:
-        if ($taskType !== 'transcription' && $taskType !== 'transcriptionx') {
+        if ($taskType !== 'transcription' && $taskType !== 'transcriptionx' && $taskType !== 'cohere') {
             http_response_code(400);
             echo json_encode(['error' => 'Tipo di task non valido']);
             exit;
@@ -119,6 +122,14 @@ switch ($taskType) {
         break;
 }
 
+try {
+    $taskOptions = validateTaskOptions($taskType, $taskOptions);
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    echo json_encode(['error' => $e->getMessage()]);
+    exit;
+}
+
 $duration = isset($_POST['duration']) ? (float) $_POST['duration'] : null;
 
 $taskId = bin2hex(random_bytes(16));
@@ -133,13 +144,22 @@ if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true)) {
 }
 
 $originalName = $file['name'];
-$ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
-$storedName = $taskId . ($ext ? '.' . $ext : '');
+$storedName = $taskId . '.zip';
 $storedPath = $uploadDir . '/' . $storedName;
-
-if (!move_uploaded_file($file['tmp_name'], $storedPath)) {
-    http_response_code(500);
-    echo json_encode(['error' => 'Cannot store uploaded file']);
+try {
+    foreach (array_keys($_FILES) as $field) {
+        if (!in_array($field, ['file', 'voice_reference'], true)) throw new InvalidArgumentException('Allegato sconosciuto');
+    }
+    $uploads = ['source' => $file];
+    if (isset($_FILES['voice_reference'])) $uploads['voice_reference'] = $_FILES['voice_reference'];
+    createInputBundle($storedPath, $taskType, $taskOptions, $uploads, [
+        'source' => $_POST['original_name'] ?? $originalName,
+        'voice_reference' => $_POST['voice_reference_original_name'] ?? ($_FILES['voice_reference']['name'] ?? ''),
+    ]);
+} catch (Throwable $e) {
+    @unlink($storedPath);
+    http_response_code($e instanceof InvalidArgumentException ? 400 : 500);
+    echo json_encode(['error' => $e->getMessage()]);
     exit;
 }
 
@@ -148,41 +168,9 @@ if ($fileSize === false) {
     $fileSize = null;
 }
 
-// compatibilità temporanea con le colonne legacy
-// $legacyModel = $taskOptions['model'] ?? null;
-// $legacyLanguage = $taskOptions['language'] ?? null;
-/*
-$stmt = $db->prepare('
-    INSERT INTO tasks (
-        id,
-        user_id,
-        task_type,
-        task_options,
-        filename,
-        original_name,
-        status,
-        created_at,
-        duration,
-        file_size,
-        model,
-        language
-    ) VALUES (
-        :id,
-        :user_id,
-        :task_type,
-        :task_options,
-        :filename,
-        :original_name,
-        "pending",
-        :created_at,
-        :duration,
-        :file_size,
-        :model,
-        :language
-    )
-');
-*/
 
+
+try {
 $stmt = $db->prepare('
     INSERT INTO tasks (
         id,
@@ -231,23 +219,19 @@ if ($fileSize !== null) {
     $stmt->bindValue(':file_size', null, SQLITE3_NULL);
 }
 
-/*
-if ($legacyModel !== null) {
-    $stmt->bindValue(':model', $legacyModel, SQLITE3_TEXT);
-} else {
-    $stmt->bindValue(':model', null, SQLITE3_NULL);
-}
 
-if ($legacyLanguage !== null && $legacyLanguage !== '') {
-    $stmt->bindValue(':language', $legacyLanguage, SQLITE3_TEXT);
-} else {
-    $stmt->bindValue(':language', null, SQLITE3_NULL);
-}
-*/
 
 $res = $stmt->execute();
 
 if ($res === false) {
+    http_response_code(500);
+    @unlink($storedPath);
+    echo json_encode(['error' => 'Database insert failed']);
+    exit;
+}
+
+} catch (Throwable $e) {
+    @unlink($storedPath);
     http_response_code(500);
     echo json_encode(['error' => 'Database insert failed']);
     exit;
@@ -257,4 +241,3 @@ echo json_encode([
     'ok' => true,
     'task_id' => $taskId
 ]);
-

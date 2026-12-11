@@ -1,0 +1,57 @@
+name: Validate worker and web upload
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: worker/go.mod
+          cache-dependency-path: worker/go.sum
+      - name: PHP and media tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y php-cli php-zip php-sqlite3 ffmpeg
+      - name: Web validation and HTTP bundle creation
+        run: |
+          find webroot -name '*.php' -print0 | xargs -0 -n1 php -l
+          php tests/schema.php
+          python3 tests/web_upload.py
+          node --check webroot/js/app.js
+          node --check webroot/js/transcription-models.js
+          node tests/interface.cjs
+      - name: Script exports
+        run: |
+          bash -n worker/scripts/cohere_process.sh
+          bash -n worker/scripts/separation_process.sh
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Format Go sources
+        run: |
+          gofmt -w worker/*.go
+          python3 -c 'import json,pathlib; print("FORMATTED_GO_JSON=" + json.dumps({str(p): p.read_text() for p in pathlib.Path("worker").glob("*.go")}))'
+      - name: Go checks and build
+        working-directory: worker
+        run: |
+          gofmt -w *.go
+          go test -race ./...
+          go vet ./...
+          go build -o ../release/bin/whisp-worker .
+      - name: Package worker update
+        run: |
+          mkdir -p release/etc release/scripts release/python_scripts
+          cp worker/config.example.yaml release/etc/config.yaml
+          cp webroot/config/task-schemas.json release/etc/task-schemas.json
+          cp worker/scripts/* release/scripts/
+          cp worker/python_scripts/*.py release/python_scripts/
+          cp INSTALL.md release/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: whisper-worker-update-linux-amd64
+          path: release/

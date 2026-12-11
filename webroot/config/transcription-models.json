@@ -44,6 +44,26 @@
     "ar": {
       "label": "🇸🇦 العربية",
       "worker_value": "Arabic"
+    },
+    "el": {
+      "label": "🇬🇷 Ελληνικά",
+      "worker_value": "Greek"
+    },
+    "ko": {
+      "label": "🇰🇷 한국어",
+      "worker_value": "Korean"
+    },
+    "nl": {
+      "label": "🇳🇱 Nederlands",
+      "worker_value": "Dutch"
+    },
+    "pl": {
+      "label": "🇵🇱 Polski",
+      "worker_value": "Polish"
+    },
+    "vi": {
+      "label": "🇻🇳 Tiếng Việt",
+      "worker_value": "Vietnamese"
     }
   },
   "language_profiles": {
@@ -67,6 +87,25 @@
       "auto_detect": false,
       "languages": [
         "en"
+      ]
+    },
+    "cohere": {
+      "auto_detect": true,
+      "languages": [
+        "it",
+        "en",
+        "es",
+        "fr",
+        "de",
+        "el",
+        "nl",
+        "pl",
+        "pt",
+        "ar",
+        "ja",
+        "ko",
+        "vi",
+        "zh"
       ]
     }
   },
@@ -205,19 +244,57 @@
     },
     {
       "id": "cohere-transcribe-2.0",
-      "enabled": false,
+      "enabled": true,
       "label": "Cohere Transcribe 2.0",
       "family": "CohereLabs",
-      "hint": "Non ancora disponibile: integrazione in preparazione.",
-      "options": []
+      "hint": "Trascrizione Cohere con timestamp a livello di parola e modalità Verbatim o Clean.",
+      "options": [
+        {
+          "name": "transcript_mode",
+          "label": "Modalità",
+          "default": "verbatim",
+          "choices": [
+            {
+              "value": "verbatim",
+              "label": "Verbatim"
+            },
+            {
+              "value": "clean",
+              "label": "Clean"
+            }
+          ]
+        }
+      ],
+      "task_type": "cohere",
+      "model": "cohere-transcribe-2.0",
+      "language_profile": "cohere"
     },
     {
       "id": "cohere-transcribe-2.0-nano",
-      "enabled": false,
+      "enabled": true,
       "label": "Cohere Transcribe 2.0 Nano",
       "family": "CohereLabs",
-      "hint": "Non ancora disponibile: integrazione in preparazione.",
-      "options": []
+      "hint": "Trascrizione Cohere con timestamp a livello di parola e modalità Verbatim o Clean.",
+      "options": [
+        {
+          "name": "transcript_mode",
+          "label": "Modalità",
+          "default": "verbatim",
+          "choices": [
+            {
+              "value": "verbatim",
+              "label": "Verbatim"
+            },
+            {
+              "value": "clean",
+              "label": "Clean"
+            }
+          ]
+        }
+      ],
+      "task_type": "cohere",
+      "model": "cohere-transcribe-2.0-nano",
+      "language_profile": "cohere"
     }
   ]
 }

@@ -31,6 +31,8 @@
         });
 
         function updateLanguages() {
+            const extra = document.getElementById('transcriptionExtraOptions');
+            extra.replaceChildren();
             const previous = languageSelect.value;
             // Anche se il default è disabilitato, scegli sempre una voce utilizzabile.
             if (!selectedModel()) modelSelect.value = defaultModel?.id || '';
@@ -51,6 +53,22 @@
             languageSelect.value = profile.languages.includes(previous) ? previous
                 : (profile.auto_detect ? '' : profile.languages[0]);
             languageSelect.disabled = !profile.auto_detect && profile.languages.length === 1;
+            for (const option of model.options || []) {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'mb-2';
+                const label = document.createElement('label');
+                label.className = 'form-label fw-medium';
+                label.htmlFor = 'asr-option-' + option.name;
+                label.textContent = option.label;
+                const control = document.createElement('select');
+                control.id = label.htmlFor;
+                control.className = 'form-select';
+                control.dataset.optionName = option.name;
+                for (const choice of option.choices) control.append(new Option(choice.label, choice.value));
+                control.value = option.default;
+                wrapper.append(label, control);
+                extra.append(wrapper);
+            }
             tooltip.setContent({ '.tooltip-inner': model.hint });
         }
 

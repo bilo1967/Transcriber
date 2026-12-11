@@ -1,0 +1,10 @@
+# Build products and local runtime data
+worker/whisp-worker
+release/
+__pycache__/
+*.pyc
+tests/fixtures/
+webroot/data/.env
+webroot/data/*.db
+webroot/data/*.db-*
+webroot/data/users/

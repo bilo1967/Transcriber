@@ -1,0 +1,357 @@
+{
+  "version": 1,
+  "tasks": {
+    "transcription": {
+      "options": {
+        "model": {
+          "type": "string",
+          "max_length": 128,
+          "default": "turbo",
+          "enum": [
+            "small",
+            "small.en",
+            "medium",
+            "medium.en",
+            "turbo",
+            "large-v3"
+          ]
+        },
+        "output_format": {
+          "type": "string",
+          "max_length": 128,
+          "default": "zip",
+          "enum": [
+            "zip"
+          ]
+        },
+        "ffmpeg_filters": {
+          "type": "string",
+          "max_length": 128,
+          "default": "",
+          "pattern": "^(NoiseReduction|NormalizeVolume)(,(NoiseReduction|NormalizeVolume))*$|^$"
+        },
+        "language": {
+          "type": "string",
+          "max_length": 128,
+          "default": "",
+          "enum": [
+            "",
+            "Italian",
+            "English",
+            "Spanish",
+            "French",
+            "German",
+            "Russian",
+            "Ukrainian",
+            "Chinese",
+            "Japanese",
+            "Portuguese",
+            "Arabic"
+          ]
+        }
+      },
+      "inputs": {
+        "source": {
+          "required": true
+        }
+      }
+    },
+    "transcriptionx": {
+      "options": {
+        "model": {
+          "type": "string",
+          "max_length": 128,
+          "default": "turbo",
+          "enum": [
+            "small",
+            "small.en",
+            "medium",
+            "medium.en",
+            "turbo",
+            "large-v3"
+          ]
+        },
+        "output_format": {
+          "type": "string",
+          "max_length": 128,
+          "default": "zip",
+          "enum": [
+            "zip"
+          ]
+        },
+        "ffmpeg_filters": {
+          "type": "string",
+          "max_length": 128,
+          "default": "",
+          "pattern": "^(NoiseReduction|NormalizeVolume)(,(NoiseReduction|NormalizeVolume))*$|^$"
+        },
+        "language": {
+          "type": "string",
+          "max_length": 128,
+          "default": "",
+          "enum": [
+            "",
+            "Italian",
+            "English",
+            "Spanish",
+            "French",
+            "German",
+            "Russian",
+            "Ukrainian",
+            "Chinese",
+            "Japanese",
+            "Portuguese",
+            "Arabic"
+          ]
+        }
+      },
+      "inputs": {
+        "source": {
+          "required": true
+        }
+      }
+    },
+    "cohere": {
+      "options": {
+        "model": {
+          "type": "string",
+          "max_length": 128,
+          "default": "cohere-transcribe-2.0",
+          "enum": [
+            "cohere-transcribe-2.0",
+            "cohere-transcribe-2.0-nano"
+          ]
+        },
+        "output_format": {
+          "type": "string",
+          "max_length": 128,
+          "default": "zip",
+          "enum": [
+            "zip"
+          ]
+        },
+        "ffmpeg_filters": {
+          "type": "string",
+          "max_length": 128,
+          "default": "",
+          "pattern": "^(NoiseReduction|NormalizeVolume)(,(NoiseReduction|NormalizeVolume))*$|^$"
+        },
+        "language": {
+          "type": "string",
+          "max_length": 128,
+          "default": "",
+          "enum": [
+            "",
+            "Arabic",
+            "German",
+            "Greek",
+            "English",
+            "Spanish",
+            "French",
+            "Italian",
+            "Japanese",
+            "Korean",
+            "Dutch",
+            "Polish",
+            "Portuguese",
+            "Vietnamese",
+            "Chinese"
+          ]
+        },
+        "transcript_mode": {
+          "type": "string",
+          "max_length": 128,
+          "default": "verbatim",
+          "enum": [
+            "verbatim",
+            "clean"
+          ]
+        },
+        "parallel_chunks": {
+          "type": "integer",
+          "min": 1,
+          "max": 64
+        }
+      },
+      "inputs": {
+        "source": {
+          "required": true
+        }
+      }
+    },
+    "demucs": {
+      "options": {
+        "model": {
+          "type": "string",
+          "max_length": 128,
+          "default": "htdemucs",
+          "enum": [
+            "htdemucs",
+            "htdemucs_ft",
+            "mossformer2",
+            "hush",
+            "voxlock"
+          ]
+        },
+        "output_format": {
+          "type": "string",
+          "max_length": 128,
+          "default": "zip",
+          "enum": [
+            "zip"
+          ]
+        },
+        "ffmpeg_filters": {
+          "type": "string",
+          "max_length": 128,
+          "default": "",
+          "pattern": "^(NoiseReduction|NormalizeVolume)(,(NoiseReduction|NormalizeVolume))*$|^$"
+        },
+        "mp3_bitrate": {
+          "type": "integer",
+          "min": 32,
+          "max": 320,
+          "default": 192
+        },
+        "force_mono": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "inputs": {
+        "source": {
+          "required": true
+        },
+        "voice_reference": {
+          "model": "voxlock",
+          "audio_prep": {
+            "sample_rate": 16000,
+            "channels": 1,
+            "format": "wav"
+          }
+        }
+      }
+    },
+    "demucs2": {
+      "options": {
+        "model": {
+          "type": "string",
+          "max_length": 128,
+          "default": "htdemucs",
+          "enum": [
+            "htdemucs",
+            "htdemucs_ft"
+          ]
+        },
+        "output_format": {
+          "type": "string",
+          "max_length": 128,
+          "default": "zip",
+          "enum": [
+            "zip"
+          ]
+        },
+        "ffmpeg_filters": {
+          "type": "string",
+          "max_length": 128,
+          "default": "",
+          "pattern": "^(NoiseReduction|NormalizeVolume)(,(NoiseReduction|NormalizeVolume))*$|^$"
+        },
+        "mp3_bitrate": {
+          "type": "integer",
+          "min": 32,
+          "max": 320,
+          "default": 192
+        },
+        "force_mono": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "inputs": {
+        "source": {
+          "required": true
+        }
+      }
+    },
+    "denoise": {
+      "options": {
+        "model": {
+          "type": "string",
+          "max_length": 128,
+          "default": "DeepFilterNet3",
+          "enum": [
+            "DeepFilterNet2",
+            "DeepFilterNet3"
+          ]
+        },
+        "output_format": {
+          "type": "string",
+          "max_length": 128,
+          "default": "m4a",
+          "enum": [
+            "m4a",
+            "wav",
+            "mp3",
+            "weba"
+          ]
+        },
+        "ffmpeg_filters": {
+          "type": "string",
+          "max_length": 128,
+          "default": "",
+          "pattern": "^(NoiseReduction|NormalizeVolume)(,(NoiseReduction|NormalizeVolume))*$|^$"
+        },
+        "post_filter": {
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "inputs": {
+        "source": {
+          "required": true
+        }
+      }
+    },
+    "omnivoice": {
+      "options": {
+        "text": {
+          "type": "string",
+          "max_length": 10000,
+          "required": true
+        },
+        "ref_text": {
+          "type": "string",
+          "max_length": 10000,
+          "required": true
+        },
+        "language": {
+          "type": "string",
+          "max_length": 32,
+          "default": "it"
+        },
+        "output_format": {
+          "type": "string",
+          "max_length": 128,
+          "default": "mp3",
+          "enum": [
+            "mp3"
+          ]
+        }
+      },
+      "inputs": {
+        "source": {
+          "required": true
+        }
+      }
+    },
+    "text_analysis": {
+      "options": {},
+      "inputs": {
+        "source": {
+          "required": true
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,132 @@
+[
+  {
+    "task": "cohere",
+    "options": {
+      "transcript_mode": "clean",
+      "parallel_chunks": 4
+    },
+    "valid": true
+  },
+  {
+    "task": "cohere",
+    "options": {
+      "parallel_chunks": 0
+    },
+    "valid": false
+  },
+  {
+    "task": "cohere",
+    "options": {
+      "parallel_chunks": 65
+    },
+    "valid": false
+  },
+  {
+    "task": "cohere",
+    "options": {
+      "parallel_chunks": 1.5
+    },
+    "valid": false
+  },
+  {
+    "task": "cohere",
+    "options": {
+      "parallel_chunks": "4"
+    },
+    "valid": false
+  },
+  {
+    "task": "cohere",
+    "options": {
+      "transcript_mode": "$(touch /tmp/nope)"
+    },
+    "valid": false
+  },
+  {
+    "task": "cohere",
+    "options": {
+      "language": "Russian"
+    },
+    "valid": false
+  },
+  {
+    "task": "cohere",
+    "options": {
+      "inputs": {}
+    },
+    "valid": false
+  },
+  {
+    "task": "cohere",
+    "options": {
+      "extra": true
+    },
+    "valid": false
+  },
+  {
+    "task": "cohere",
+    "options": {
+      "transcript_mode": null
+    },
+    "valid": false
+  },
+  {
+    "task": "demucs",
+    "options": {
+      "force_mono": false,
+      "mp3_bitrate": 192
+    },
+    "valid": true
+  },
+  {
+    "task": "demucs",
+    "options": {
+      "force_mono": "false"
+    },
+    "valid": false
+  },
+  {
+    "task": "transcriptionx",
+    "options": {
+      "ffmpeg_filters": "NoiseReduction,NormalizeVolume",
+      "language": "Italian"
+    },
+    "valid": true
+  },
+  {
+    "task": "transcriptionx",
+    "options": {
+      "ffmpeg_filters": "volume=100"
+    },
+    "valid": false
+  },
+  {
+    "task": "transcription",
+    "options": {
+      "model": "../../etc/passwd"
+    },
+    "valid": false
+  },
+  {
+    "task": "omnivoice",
+    "options": {
+      "text": "ciao",
+      "ref_text": "prova"
+    },
+    "valid": true
+  },
+  {
+    "task": "omnivoice",
+    "options": {
+      "text": "ciao"
+    },
+    "valid": false
+  },
+  {
+    "task": "cohere",
+    "options": {
+      "parallel_chunks": 4.0
+    },
+    "valid": true
+  }
+]

@@ -76,7 +76,8 @@
 }
 
 .tasks-panel-height {
-    height: 26rem;
+    min-height: 26rem;
+    height: auto;
 }
 
 .task-badge {
@@ -268,7 +269,7 @@ $(document).ready(() => {
                   
                     <!-- begin: pannello trascrizioni -->
                     <div id="transcription-panel" 
-                      class="tab-pane show fade active transcription-panel position-absolute w-100">
+                      class="tab-pane show fade active transcription-panel w-100">
                         
                         <div class="mb-2">
                             <label for="transcriptionModelSelect" class="form-label fw-medium"><i class="bi bi-soundwave"></i> Modello</label>
@@ -285,7 +286,7 @@ $(document).ready(() => {
 
                     <!-- begin: pannello isolamento voce -->
                     <div id="demucs-panel"
-                        class="tab-pane fade demucs-panel position-absolute w-100">
+                        class="tab-pane fade demucs-panel w-100">
 
 
                         <div class="w-100 -col-md-12">
@@ -311,6 +312,11 @@ $(document).ready(() => {
                             </select>
                             <div class="form-text">
                                 Modello per isolamento/separazione vocale
+                            </div>
+                            <div id="voiceReferencePanel" class="mt-2 d-none">
+                                <label for="voiceReferenceInput" class="form-label">Campione della voce (opzionale)</label>
+                                <input id="voiceReferenceInput" type="file" class="form-control form-control-sm" accept="audio/*">
+                                <div class="form-text">Almeno 3 secondi della sola voce da conservare. Senza campione, VoxLock sceglie automaticamente.</div>
                             </div>
                         </div>
 
@@ -345,7 +351,7 @@ $(document).ready(() => {
 
                     <!-- begin: pannello clonazione voce -->
                     <div id="omnivoice-panel"
-                        class="tab-pane fade omnivoice-panel position-absolute w-100">
+                        class="tab-pane fade omnivoice-panel w-100">
 
                         <div class="w-100">
                             <label for="omnivoiceRefText" class="form-label fw-medium m-0">
@@ -495,7 +501,7 @@ $(document).ready(() => {
         Se carichi un video, ne verrà estratta la traccia audio e verrà elaborata solo quella.
         </li>
         <li><b>Scegli il modello neurale.</b><br>
-        Il modello <i>large v3 turbo</i> è il più veloce tra quelli a disposizione ed ha una precisione molto simile a quella del modello <i>large v3</i>, che è il più preciso.
+        Il modello <i>WhisperX Large v3 Turbo</i> è la scelta predefinita. Con Cohere puoi scegliere Verbatim per una resa più fedele al parlato oppure Clean per un testo più ripulito.
         </li>
         <li><b>Scegli la lingua.</b><br>
         Puoi lasciare il riconoscimento automatico, ma ricorda che si basa sui primi secondi di parlato. Fai attenzione quindi che l'audio non inizi con una lingua diversa.
@@ -513,4 +519,3 @@ $(document).ready(() => {
 
 </body>
 </html>
-

@@ -47,7 +47,7 @@ if ($dryRun) {
 // Eliminazione effettiva
 
 // Elimina i file
-$stmt = $db->prepare('SELECT result_file, user_id FROM tasks WHERE status IN ("completed", "failed") AND completed_at < :cutoff');
+$stmt = $db->prepare('SELECT filename, result_file, user_id FROM tasks WHERE status IN ("completed", "failed") AND completed_at < :cutoff');
 $stmt->bindValue(':cutoff', $cutoff);
 $res = $stmt->execute();
 while ($task = $res->fetchArray(SQLITE3_ASSOC)) {
@@ -57,9 +57,9 @@ while ($task = $res->fetchArray(SQLITE3_ASSOC)) {
             unlink($filePath);
             echo "Eliminato file: $filePath\n";
         }
-        if (!empty($task['filename']) && file_exists($task['filename'])) {
+    }
+    if (!empty($task['filename']) && file_exists($task['filename'])) {
             unlink($task['filename']);
-        }        
     }
 }
 
@@ -72,6 +72,3 @@ $deleted = $db->changes();
 $db->exec('COMMIT');
 
 echo "Eliminati $deleted task.\n";
-
-
-

@@ -15,6 +15,16 @@ ffmpeg:
     NoiseReduction: "afftdn=nr=30:nf=-25:nt=w"
     NormalizeVolume: "loudnorm=I=-16:TP=-1.5:LRA=11"
 
+# Install the shared webroot/config/task-schemas.json at this path.
+option_schema_file: /opt/whisper-worker/etc/task-schemas.json
+
+bundles:
+  max_archive_bytes: 2147483648
+  max_file_bytes: 2147483648
+  max_total_bytes: 4294967296
+  max_files: 8
+  allow_legacy: true  # compatibility with tasks already queued as single media
+
 tasks:
 
 
@@ -29,6 +39,14 @@ tasks:
   # Come transcription, ma usa WhisperX
   transcriptionx:
     script: "/opt/whisper-worker/scripts/whisperx_process.sh"
+    default_output_extension: ".zip"
+    audio_prep:
+      sample_rate: 16000
+      channels: 1
+      format: wav
+
+  cohere:
+    script: "/opt/whisper-worker/scripts/cohere_process.sh"
     default_output_extension: ".zip"
     audio_prep:
       sample_rate: 16000
