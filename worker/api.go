@@ -55,12 +55,7 @@ func fetchTask() (*Task, error) {
 	return &task, nil
 }
 
-func downloadFile(
-	url,
-	destPath,
-	apiKey string,
-	timeoutSec int,
-) error {
+func downloadInput(ctx context.Context, url, destPath, apiKey string, timeoutSec int, maxBytes int64) error {
 
 	client := &http.Client{
 		Timeout: time.Duration(timeoutSec) * time.Second,

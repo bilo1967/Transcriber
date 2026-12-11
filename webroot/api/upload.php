@@ -172,64 +172,64 @@ if ($fileSize === false) {
 
 
 try {
-$stmt = $db->prepare('
-    INSERT INTO tasks (
-        id,
-        user_id,
-        task_type,
-        task_options,
-        filename,
-        original_name,
-        status,
-        created_at,
-        duration,
-        file_size
-    ) VALUES (
-        :id,
-        :user_id,
-        :task_type,
-        :task_options,
-        :filename,
-        :original_name,
-        "pending",
-        :created_at,
-        :duration,
-        :file_size
-    )
-');
+    $stmt = $db->prepare('
+        INSERT INTO tasks (
+            id,
+            user_id,
+            task_type,
+            task_options,
+            filename,
+            original_name,
+            status,
+            created_at,
+            duration,
+            file_size
+        ) VALUES (
+            :id,
+            :user_id,
+            :task_type,
+            :task_options,
+            :filename,
+            :original_name,
+            "pending",
+            :created_at,
+            :duration,
+            :file_size
+        )
+    ');
 
 
 
-$stmt->bindValue(':id', $taskId, SQLITE3_TEXT);
-$stmt->bindValue(':user_id', $user, SQLITE3_TEXT);
-$stmt->bindValue(':task_type', $taskType, SQLITE3_TEXT);
-$stmt->bindValue(':task_options', json_encode($taskOptions, JSON_UNESCAPED_UNICODE), SQLITE3_TEXT);
-$stmt->bindValue(':filename', $storedPath, SQLITE3_TEXT);
-$stmt->bindValue(':original_name', $originalName, SQLITE3_TEXT);
-$stmt->bindValue(':created_at', time(), SQLITE3_INTEGER);
+    $stmt->bindValue(':id', $taskId, SQLITE3_TEXT);
+    $stmt->bindValue(':user_id', $user, SQLITE3_TEXT);
+    $stmt->bindValue(':task_type', $taskType, SQLITE3_TEXT);
+    $stmt->bindValue(':task_options', json_encode($taskOptions, JSON_UNESCAPED_UNICODE), SQLITE3_TEXT);
+    $stmt->bindValue(':filename', $storedPath, SQLITE3_TEXT);
+    $stmt->bindValue(':original_name', $originalName, SQLITE3_TEXT);
+    $stmt->bindValue(':created_at', time(), SQLITE3_INTEGER);
 
-if ($duration !== null) {
-    $stmt->bindValue(':duration', $duration, SQLITE3_FLOAT);
-} else {
-    $stmt->bindValue(':duration', null, SQLITE3_NULL);
-}
+    if ($duration !== null) {
+        $stmt->bindValue(':duration', $duration, SQLITE3_FLOAT);
+    } else {
+        $stmt->bindValue(':duration', null, SQLITE3_NULL);
+    }
 
-if ($fileSize !== null) {
-    $stmt->bindValue(':file_size', $fileSize, SQLITE3_INTEGER);
-} else {
-    $stmt->bindValue(':file_size', null, SQLITE3_NULL);
-}
+    if ($fileSize !== null) {
+        $stmt->bindValue(':file_size', $fileSize, SQLITE3_INTEGER);
+    } else {
+        $stmt->bindValue(':file_size', null, SQLITE3_NULL);
+    }
 
 
 
-$res = $stmt->execute();
+    $res = $stmt->execute();
 
-if ($res === false) {
-    http_response_code(500);
-    @unlink($storedPath);
-    echo json_encode(['error' => 'Database insert failed']);
-    exit;
-}
+    if ($res === false) {
+        http_response_code(500);
+        @unlink($storedPath);
+        echo json_encode(['error' => 'Database insert failed']);
+        exit;
+    }
 
 } catch (Throwable $e) {
     @unlink($storedPath);
