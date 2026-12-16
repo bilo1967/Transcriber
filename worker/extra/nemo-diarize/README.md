@@ -49,6 +49,10 @@ Layout e nomi dei file corrispondono ad `app/model_store.cpp` e
 La modalità predefinita `--mode offline` chiama `nemo_speech_diar_offline_f32`:
 un solo passaggio full-attention, senza stato streaming. È soggetta al limite
 posizionale dell'encoder e al consumo di memoria dell'attenzione sull'intero file.
+Il modello Nemotron-3-Diarization Q8_0 provato sulla workstation ha un limite
+di 5000 frame encoder da 80 ms, cioè circa 6 minuti e 40 secondi
+(la libreria riporta la durata approssimata per difetto in minuti).
+Il limite dipende dai pesi: non è la cadenza delle probabilità V3 da 10 ms.
 Se il file supera il limite, il programma riporta l'errore della libreria;
 non cambia modalità automaticamente.
 

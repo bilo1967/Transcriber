@@ -154,7 +154,9 @@ int main(int argc, char** argv) {
                     "  --model PATH                override cached Q8_0 model\n"
                     "  --library PATH              libnemo_speech_asr_c.so path\n"
                     "  --preset v3-offline|v2-offline (default v3-offline)\n"
-                    "  --mode offline|chunked      default offline: full attention, model length limit\n"
+                    "  --mode offline|chunked      default offline: full attention\n"
+                    "                              V3: 5000 encoder frames (~6 min 40 s); limit depends on model\n"
+                    "                              use chunked for longer recordings\n"
                     "  --gpu N                     GPU index; -1 CPU (default 0)\n"
                     "  --detect-threshold P        first channel detection (default 0.6)\n"
                     "  -o, --output FILE           JSON file; default stdout\n";
