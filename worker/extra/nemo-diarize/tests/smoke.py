@@ -1,0 +1,43 @@
+import json, subprocess, tempfile, wave
+from pathlib import Path
+root=Path(__file__).resolve().parents[1]
+# Build a C ABI test double from the shipped header, preserving exact signatures.
+header=(root/'include/nemo_speech/diar.h').read_text()
+import re
+functions=re.findall(r'NEMO_SPEECH_ASR_API\s+([^;]+);',header)
+code='#include "nemo_speech/diar.h"\nextern "C" {\nconst char* nemo_speech_asr_last_error(){return "mock error";}\n'
+for sig in functions:
+    name=re.search(r'(nemo_speech_diar_\w+)\(',sig).group(1)
+    if name.endswith('_create'): body='*out=(nemo_speech_diar_model*)1; return (nemo_speech_asr_status)0;'
+    elif name.endswith('_offline_f32') or name.endswith('_stream_open'): body='*out=(nemo_speech_diar_stream*)1; return (nemo_speech_asr_status)0;'
+    elif name.endswith('_num_speakers'): body='return 8;'
+    elif name.endswith('_seconds_per_frame'): body='return .01;'
+    elif name.endswith('_frame_count'): body='return 100;'
+    elif name.endswith('_frame_probs_start'): body='return 0;'
+    elif name.endswith('_frame_probs'): body='for(int f=0;f<100;f++) for(int c=0;c<8;c++) out[f*8+c]=(c==0 || (c==2 && f>=50))?.9f:.1f; return (nemo_speech_asr_status)0;'
+    elif sig.strip().startswith('void'): body=''
+    else: body='return (nemo_speech_asr_status)0;'
+    code+=sig+'{'+body+'}\n'
+code+='}\n'
+with tempfile.TemporaryDirectory() as d:
+    d=Path(d); (d/'fake.cpp').write_text(code)
+    subprocess.run(['c++','-shared','-fPIC','-I'+str(root/'include'),str(d/'fake.cpp'),'-o',str(d/'fake.so')],check=True)
+    audio=d/'audio with spaces.wav'
+    with wave.open(str(audio),'wb') as w:
+        w.setparams((1,2,16000,0,'NONE','not compressed')); w.writeframes(b'\0\0'*16000)
+    cmd=[str(root/'nemo-diarize'),'--library',str(d/'fake.so'),'--model','fake.gguf']
+    for mode in ['offline','chunked']:
+        p=subprocess.run(cmd+['--mode',mode,str(audio)],check=True,capture_output=True,text=True)
+        data=json.loads(p.stdout)
+        assert len(data['frames'])==100
+        assert data['frames'][0]['detected_channels']==[0]
+        assert data['frames'][50]['detected_channels']==[0,2]
+        assert data['channels'][2]['first_detected_time']==.5
+        assert data['channels'][1]['first_detected_time'] is None
+    dest=d/'result.json'
+    p=subprocess.run(cmd+['-o',str(dest),str(audio)],check=True,capture_output=True)
+    assert not p.stdout and json.loads(dest.read_text())['frame_count']==100
+    for opts in [['--detect-threshold','nan'],['--gpu','2x'],['--preset','streaming'],['-o',str(audio)]]:
+        p=subprocess.run(cmd+opts+[str(audio)],capture_output=True)
+        assert p.returncode and not p.stdout
+print('PASS: offline/chunked, JSON, detection, stdout/file, invalid options and input protection')

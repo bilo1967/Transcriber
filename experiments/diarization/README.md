@@ -3,6 +3,11 @@
 Script autonomi, indipendenti da worker e interfaccia. Parametri nella prima
 sezione di `diarize.py`; nessuno ZIP viene generato in questa fase.
 
+È disponibile anche la CLI C++ autonoma
+[`nemo-diarize`](../../worker/extra/nemo-diarize/README.md), con output JSON
+per frame e modalità full-attention o a blocchi. La pipeline descritta qui
+continua a usare `nemo_probabilities.py` e il formato NPZ.
+
 ## Preparazione
 
 Servono Python 3 con NumPy, ffmpeg, il pacchetto CUDA di NeMo-Speech.cpp e
@@ -122,3 +127,4 @@ python3 -m unittest discover -s experiments/diarization -p 'test_*.py' -v
 I test usano probabilità e separatori controllati, con conversione ffmpeg reale.
 Non misurano qualità di Nemotron/VoxLock né disponibilità CUDA: queste prove
 richiedono la workstation e i modelli installati.
+

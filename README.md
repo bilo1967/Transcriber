@@ -16,6 +16,7 @@ alla volta tramite script locali. Tutta l'inferenza rimane sulla workstation.
 | `webroot/data/` | `.env`, SQLite e file degli utenti, protetti da `.htaccess` |
 | `worker/*.go` | Sorgenti Go del worker (Linux) |
 | `worker/config.example.yaml` | Configurazione aggiornata dal file fornito |
+| `worker/extra/nemo-diarize/` | CLI C++ autonoma: probabilità di diarizzazione per frame in JSON |
 | `worker/scripts/` | Script Cohere e dispatcher separazione aggiornato |
 | `worker/python_scripts/cohere_process.py` | Esecuzione Cohere ed esportazione dei risultati |
 | `tests/` | Validazione condivisa, upload HTTP, script e interfaccia |
@@ -155,3 +156,4 @@ ZipArchive e SQLite, estrazione Go di uno ZIP creato dal PHP, controlli JavaScri
 e confezionamento Cohere con un esecutore simulato. Produce un aggiornamento
 Linux amd64 con binario, schema, configurazione e script. L'inferenza GPU reale
 va verificata sulla workstation con i pesi e gli ambienti già installati.
+
