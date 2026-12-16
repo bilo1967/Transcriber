@@ -1,39 +1,156 @@
 #!/usr/bin/env python3
 """Experimental standalone diarization and reference-guided speaker extraction."""
-# ---------------- Parameters to edit on the workstation ----------------
+# ---------------- Parametri da modificare sulla workstation ----------------
 from pathlib import Path
+
+# Eseguibile NeMo: usato per scaricare i pesi e per la frase identificativa.
 NEMO = str(Path.home() / 'nemo-speech/bin/nemo-speech')
-# Release archives usually carry the native library alongside bin/ or in lib/.
-NEMO_LIBRARY = ''                 # Empty: discover relative to NEMO.
-NEMO_GGUF = ''                    # Empty: pull and discover the V3 GGUF in cache.
+
+# Libreria C nativa usata per leggere le probabilità della diarizzazione.
+# Stringa vuota: cerca libnemo_speech_asr_c.so accanto a NEMO o in ../lib,
+# ../lib64. Un percorso esplicito seleziona quella precisa libreria.
+NEMO_LIBRARY = ''
+
+# Pesi GGUF della diarizzazione, non del riconoscimento del testo.
+# Stringa vuota: scarica Nemotron-3-Diarization e cerca nella cache.
+# Specificare il percorso se la cache contiene più GGUF compatibili.
+NEMO_GGUF = ''
+
+# Configurazione temporale del diarizzatore V3 per registrazioni già disponibili.
+# Non sceglie i pesi e non equivale alla modalità full-attention --offline.
 PRESET = 'v3-offline'
+
+# Backend delle sole brevi trascrizioni identificative (es. cuda, cuda:1, cpu).
+# Non cambia il backend del separatore, definito in SEPARATE_COMMAND.
 DEVICE = 'cuda'
-GPU = 0                          # -1 for CPU native diarization.
-ACTIVE = 0.60                    # Activity threshold, independently per speaker.
-CLEAN_TARGET = 0.80              # Reference: target must exceed this value.
-CLEAN_OTHER = 0.20               # Reference/copy: every other speaker below this.
-MIN_OVERLAP_SECONDS = 0.20        # Strictly consecutive multi-speaker frames.
-OVERLAP_EDGE_THRESHOLD = 0.30     # Target probability accepted at overlap edges.
-OVERLAP_EDGE_MAX_MS = 150         # Maximum extension per side; 0 disables it.
+
+# Dispositivo della diarizzazione nativa: 0 = prima GPU, 1 = seconda, -1 = CPU.
+# Il numero è un indice di dispositivo, non un livello di qualità o potenza.
+GPU = 0
+
+# Tutte le soglie seguenti sono probabilità tra 0 e 1, non percentuali 0..100.
+# "Target" indica lo speaker di cui stiamo costruendo la traccia.
+# Ogni frame/timeslice è un intervallo temporale della durata fornita dal modello.
+
+# Probabilità minima del target perché un frame conti come sua attività.
+# Due o più speaker sopra questa soglia nello stesso frame creano un candidato
+# overlap. Aumentare: attività più selettiva e possibili perdite di parlato.
+# Diminuire: più attività/overlap rilevati, anche falsi positivi.
+# Vale anche per i tratti esclusivi copiabili; non è la soglia dei campioni.
+ACTIVE = 0.60
+
+# Probabilità minima del TARGET per prelevare un frame nel campione vocale.
+# Aumentare: campioni più selettivi, ma meno audio disponibile.
+# Diminuire: più audio candidato, con maggiore rischio di campioni inaffidabili.
+# Si applica insieme a CLEAN_OTHER; deve essere almeno pari ad ACTIVE.
+CLEAN_TARGET = 0.80
+
+# Probabilità MASSIMA ammessa per CIASCUNO DEGLI ALTRI speaker:
+# - nel campione vocale (insieme a target >= CLEAN_TARGET);
+# - nei tratti copiati dall'originale (insieme a target >= ACTIVE).
+# Non è la probabilità massima ammessa per il target, né la somma degli altri.
+# Diminuire: richiede altri speaker più sicuramente assenti; meno tratti puliti.
+# Aumentare: accetta più tratti, con maggior rischio di includere altre voci.
+# Deve restare inferiore ad ACTIVE.
+CLEAN_OTHER = 0.20
+
+# Durata MINIMA, in SECONDI, dell'evento globale con almeno due speaker attivi
+# in frame strettamente consecutivi, prima di estenderne i bordi per speaker.
+# Non è la durata minima di ogni singolo speaker coinvolto nell'evento.
+# Aumentare: scarta più overlap brevi. Diminuire: ne conserva di più, compresi
+# eventuali falsi allarmi. Gli eventi scartati non avviano nuove estensioni.
+MIN_OVERLAP_SECONDS = 0.20
+
+# Probabilità MINIMA del solo TARGET richiesta nei frame aggiunti prima/dopo
+# un overlap già accettato. Qui non si richiede attività alta degli altri.
+# Diminuire: consente di recuperare code vocali più deboli, ma anche più rumore.
+# Aumentare: margini più selettivi, che possono fermarsi prima.
+# L'espansione si ferma al PRIMO frame sotto soglia: non salta i buchi.
+# Intervallo ammesso: 0..ACTIVE. Zero accetta anche frame con probabilità zero,
+# ma sempre entro il limite temporale OVERLAP_EDGE_MAX_MS.
+OVERLAP_EDGE_THRESHOLD = 0.30
+
+# Estensione MASSIMA in MILLISECONDI, separatamente PRIMA e DOPO ciascun
+# intervallo originale dello speaker dentro un overlap accettato.
+# 150 significa fino a 150 ms prima + 150 ms dopo, non 150 ms totali.
+# Aumentare: permette margini più lunghi, soltanto finché la soglia sopra regge.
+# Diminuire: limita il recupero dei bordi. Zero disattiva l'estensione.
+# Arrotondato per difetto a frame interi; 150 ms = 15 frame se il passo è 10 ms.
+# Un limite inferiore a un frame non aggiunge nulla. Mai oltre i bordi del file.
+# L'audio SEPARATO dei margini viene conservato nella traccia finale.
+OVERLAP_EDGE_MAX_MS = 150
+
+# Durata desiderata del CAMPIONE VOCALE, in SECONDI, non del turno da separare.
+# Prende prima il tratto pulito più lungo, poi altri, fino a questo totale.
+# Aumentare: campione potenzialmente più lungo, se esistono tratti sufficienti.
+# Diminuire: campione più corto. Se il materiale è scarso, non inventa/padda audio.
 REFERENCE_SECONDS = 4.0
-MIN_REFERENCE_SECONDS = 1.0       # Below this, do not attempt extraction.
-REFERENCE_TRIM_SECONDS = 0.10     # Avoid uncertain edges of clean clips.
-CONTEXT_SECONDS = 0.50           # Extra separator context outside retained edges.
-CROSSFADE_SECONDS = 0.01          # Fade at extended edges, preserving timing.
+
+# Durata MINIMA del CAMPIONE VOCALE, in SECONDI, per autorizzare la separazione.
+# Aumentare: più speaker senza campione sufficiente, quindi overlap irrisolti.
+# Diminuire: permette campioni più brevi, potenzialmente meno rappresentativi.
+# Sotto questo limite gli overlap non vengono isolati e restano segnalati.
+# Per una configurazione utile, non superare REFERENCE_SECONDS.
+MIN_REFERENCE_SECONDS = 1.0
+
+# SECONDI rimossi da CIASCUN BORDO di ogni tratto pulito candidato al campione.
+# 0.10 toglie 100 ms all'inizio e 100 ms alla fine; non riguarda le tracce finali.
+# Aumentare: campioni più lontani dai cambi turno, ma meno materiale disponibile;
+# i tratti lunghi al massimo due volte questo valore vengono esclusi.
+# Diminuire: più materiale, inclusi bordi meno sicuri. Zero non rifila i campioni.
+REFERENCE_TRIM_SECONDS = 0.10
+
+# SECONDI di audio originale forniti IN PIÙ al separatore su CIASCUN LATO
+# dell'intervallo già esteso con OVERLAP_EDGE_*. Questo contesto è poi SCARTATO.
+# Aumentare: più contesto per il modello e più lavoro; non allunga direttamente
+# il segmento reinserito nella traccia. Diminuire: meno contesto e lavoro.
+# Zero fornisce soltanto il segmento esteso. Limitato ai bordi della registrazione.
+CONTEXT_SECONDS = 0.50
+
+# Durata, in SECONDI PER LATO, della dissolvenza DENTRO il segmento reinserito,
+# ai suoi bordi già estesi. Non cambia durata o posizione temporale del segmento.
+# Aumentare: raccordo più graduale, ma attenuazione più lunga di inizio/fine voce.
+# Diminuire: attenuazione più breve, con possibile raccordo più brusco.
+# Zero disattiva la dissolvenza; per clip corte è limitata a metà della clip.
+# Si miscela con la traccia già presente: se lì c'è silenzio, sfuma verso silenzio.
+CROSSFADE_SECONDS = 0.01
+
+# True: produce un indizio testuale per riconoscere ciascuno speaker.
+# False: salta queste chiamate ASR, risparmiando tempo; le tracce restano prodotte.
 IDENTIFY_SPEAKERS = True
+
+# SECONDI di attività conservata nella traccia dello speaker, presi dall'inizio
+# e concatenati in ordine cronologico, saltando gli intervalli esclusi.
+# Non sono i primi 5 secondi della registrazione né il campione scelto per VoxLock.
+# Aumentare: frase identificativa più lunga e più lavoro ASR. Diminuire: indizio
+# più corto e meno contesto. Se il parlato è insufficiente, usa ciò che trova.
 IDENTIFY_SECONDS = 5.0
-IDENTIFY_MODEL = 'nemotron-asr'   # Small 0.6B ASR; never nemotron-transcribe.
-LANGUAGE = ''                    # E.g. 'it'; empty = model default.
-# Tokens are executed directly, never through a shell. Replace this list for
-# another separator. The launcher must run in its own installed environment.
+
+# Modello delle sole frasi identificative: nemotron-asr è il piccolo modello
+# da 0.6B; nemotron-transcribe è quello da 30B e richiede molte più risorse.
+IDENTIFY_MODEL = 'nemotron-asr'
+
+# Codice lingua per le frasi identificative, es. 'it'; vuoto = default del modello.
+LANGUAGE = ''
+
+# Comando del separatore: un elemento per ogni argomento, senza shell.
+# {input} = clip con margini e contesto; {reference} = campione dello speaker;
+# {output} = WAV separato da scrivere. Il launcher usa il proprio ambiente Python.
+# --device e --precision qui valgono per VoxLock, indipendentemente da DEVICE/GPU.
+# Per provare un altro separatore sostituire questa lista mantenendo i segnaposto.
 SEPARATE_COMMAND = [
     '/opt/whisper-worker/python_scripts/voxlock/voxlock_cli.py',
     '--device', 'cuda', '--precision', 'fp32', '--sample', '{reference}',
     '--out', '{output}', '{input}',
 ]
-# Optional Hush on exclusive clips. Set e.g. ['conda','run','--no-capture-output',
-# '-n','whisp-worker','python','/opt/.../hush_process.py','--input-file','{input}',
-# '--output-file','{output}','--lib','/opt/.../libweya_nc.so','--model','/opt/.../model.tar.gz'].
+
+# Lista vuota: copia i tratti esclusivi senza denoising aggiuntivo.
+# Lista non vuota: esegue Hush sui tratti esclusivi prima di inserirli in traccia.
+# Aggiunge elaborazione e può cambiare il segnale; non sostituisce VoxLock sugli
+# overlap e non modifica i criteri di selezione dei campioni vocali.
+# Esempio: ['conda','run','--no-capture-output','-n','whisp-worker','python',
+# '/opt/.../hush_process.py','--input-file','{input}','--output-file','{output}',
+# '--lib','/opt/.../libweya_nc.so','--model','/opt/.../model.tar.gz'].
 HUSH_COMMAND = []
 # ----------------------------------------------------------------------
 import argparse
@@ -47,6 +164,9 @@ import tempfile
 import wave
 import numpy as np
 
+# Frequenza comune in CAMPIONI AL SECONDO (Hz), non durata o numero di frame.
+# Deve restare a 16000: anche l'adattatore NeMo assume input raw a 16 kHz.
+# Cambiarla richiede adattare entrambi gli script; non è una manopola di qualità.
 RATE = 16000
 LOG = logging.getLogger('diarization')
 
