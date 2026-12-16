@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <limits>
@@ -81,6 +82,65 @@ std::vector<float> decode(const std::string& path) {
     return audio;
 }
 
+namespace fs = std::filesystem;
+
+std::string environment(const char* name) {
+    const char* value = std::getenv(name);
+    return value ? value : "";
+}
+
+fs::path expand_home(const std::string& value) {
+    if (value == "~" || value.rfind("~/", 0) == 0) {
+        auto home = environment("HOME");
+        if (home.empty()) throw std::runtime_error("HOME is required to expand ~");
+        return value == "~" ? fs::path(home) : fs::path(home) / value.substr(2);
+    }
+    return value;
+}
+
+// Follow the upstream cache layout without pinning a Hugging Face revision.
+// A single matching Q8_0 artifact is selected; ambiguity needs --model.
+std::string resolve_model(const std::string& explicit_path, const std::string& preset) {
+    if (!explicit_path.empty()) {
+        auto path = expand_home(explicit_path);
+        if (!fs::is_regular_file(path)) throw std::runtime_error("Model not found: " + path.string());
+        return path.string();
+    }
+    bool v3 = preset == "v3-offline";
+    std::string name = v3 ? "Nemotron-3-Diarization" : "diar_streaming_sortformer_4spk-v2";
+    std::vector<fs::path> roots;
+    auto add_root = [&](const fs::path& path) {
+        if (std::find(roots.begin(), roots.end(), path) == roots.end()) roots.push_back(path);
+    };
+    auto custom = environment("NEMO_SPEECH_MODEL_DIR");
+    if (!custom.empty()) add_root(expand_home(custom));
+    auto xdg = environment("XDG_CACHE_HOME");
+    if (!xdg.empty()) add_root(expand_home(xdg) / "nemo-speech/models");
+    auto home = environment("HOME");
+    if (!home.empty()) add_root(fs::path(home) / ".cache/nemo-speech/models");
+    std::string searched;
+    for (const auto& root : roots) {
+        auto directory = root / "nvidia" / name;
+        searched += "\n  " + directory.string();
+        if (!fs::is_directory(directory)) continue;
+        std::vector<fs::path> candidates;
+        for (const auto& entry : fs::directory_iterator(directory)) {
+            if (!entry.is_directory()) continue;
+            auto file = entry.path() / (name + ".q8_0.gguf");
+            if (fs::is_regular_file(file)) candidates.push_back(fs::canonical(file));
+        }
+        std::sort(candidates.begin(), candidates.end());
+        candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+        if (candidates.size() == 1) return candidates.front().string();
+        if (candidates.size() > 1) {
+            std::string message = "Multiple cached model revisions; choose --model:";
+            for (const auto& file : candidates) message += "\n  " + file.string();
+            throw std::runtime_error(message);
+        }
+    }
+    throw std::runtime_error("Default Q8_0 model not found. Use --model or install it in:" + searched);
+}
+
 int main(int argc, char** argv) {
     try {
         std::string library="libnemo_speech_asr.so", model, input, output, preset="v3-offline", mode="offline";
@@ -88,7 +148,8 @@ int main(int argc, char** argv) {
         for (int i=1;i<argc;++i) {
             std::string a=argv[i];
             if (a=="--help" || a=="-h") {
-                std::cout << "nemo-diarize --model MODEL.gguf [options] AUDIO\n"
+                std::cout << "nemo-diarize [options] AUDIO\n"
+                    "  --model PATH                override cached Q8_0 model\n"
                     "  --library PATH              libnemo_speech_asr.so path\n"
                     "  --preset v3-offline|v2-offline (default v3-offline)\n"
                     "  --mode offline|chunked      default offline: full attention, model length limit\n"
@@ -110,9 +171,11 @@ int main(int argc, char** argv) {
                 else throw std::runtime_error("Unknown option: "+a);
             } else { if (!input.empty()) throw std::runtime_error("Only one audio input allowed"); input=a; }
         }
-        if (input.empty() || model.empty()) throw std::runtime_error("Provide --model MODEL.gguf and AUDIO; see --help");
+        if (input.empty()) throw std::runtime_error("Provide AUDIO; see --help");
         if (preset!="v3-offline" && preset!="v2-offline") throw std::runtime_error("Invalid preset");
         if (mode!="offline" && mode!="chunked") throw std::runtime_error("Invalid mode");
+        model = resolve_model(model, preset);
+        std::cerr << "Model: " << model << '\n';
         // Never allow an output path to overwrite the input, weights or library.
         for (const auto& source : {input,model,library}) {
             char* src=realpath(source.c_str(),nullptr); char* dst=output.empty()?nullptr:realpath(output.c_str(),nullptr);

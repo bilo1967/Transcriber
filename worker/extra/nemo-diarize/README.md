@@ -10,7 +10,6 @@ GGUF locali e la libreria condivisa NeMo con le sue dipendenze.
 cd worker/extra/nemo-diarize
 make
 ./nemo-diarize --library /percorso/libnemo_speech_asr.so \
-  --model /percorso/Nemotron-3-Diarization.gguf \
   --preset v3-offline -o probabilita.json registrazione.mp3
 ```
 
@@ -18,6 +17,28 @@ Senza `-o` scrive JSON su stdout; log ed errori vanno su stderr.
 `--gpu 0` è il default, `--gpu -1` usa la CPU. Compilare sulla workstation
 per compatibilità con il sistema locale; il binario generato è escluso da Git.
 La libreria viene caricata con dlopen; la compilazione non richiede CUDA o NeMo.
+
+## Modello predefinito
+
+`--model /percorso/modello.gguf` è facoltativo e ha sempre precedenza.
+Senza parametro cerca il modello Q8_0, nell'ordine:
+
+1. `$NEMO_SPEECH_MODEL_DIR`, se definita e non vuota.
+2. `$XDG_CACHE_HOME/nemo-speech/models`, se definita e non vuota.
+3. `~/.cache/nemo-speech/models`.
+
+In ogni radice cerca `nvidia/Nemotron-3-Diarization/<revisione>/Nemotron-3-Diarization.q8_0.gguf`.
+L'hash della revisione non è fissato nel codice. Per `v2-offline` cerca invece
+`nvidia/diar_streaming_sortformer_4spk-v2/<revisione>/diar_streaming_sortformer_4spk-v2.q8_0.gguf`.
+
+Se una radice non contiene il modello passa alla successiva. Se contiene più
+revisioni, elenca i candidati e richiede `--model`, senza scegliere in base alla
+data dei file. Un parametro esplicito inesistente è un errore, senza fallback.
+I percorsi con `~/` vengono espansi. La ricerca è soltanto locale e non scarica
+pesi. Il percorso selezionato viene scritto su stderr.
+
+Layout e nomi dei file corrispondono ad `app/model_store.cpp` e
+`models/index.json` di NeMo-Speech.cpp.
 
 ## Offline e durata
 

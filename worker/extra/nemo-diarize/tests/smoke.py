@@ -1,4 +1,4 @@
-import json, subprocess, tempfile, wave
+import json, os, subprocess, tempfile, wave
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 # Build a C ABI test double from the shipped header, preserving exact signatures.
@@ -25,7 +25,9 @@ with tempfile.TemporaryDirectory() as d:
     audio=d/'audio with spaces.wav'
     with wave.open(str(audio),'wb') as w:
         w.setparams((1,2,16000,0,'NONE','not compressed')); w.writeframes(b'\0\0'*16000)
-    cmd=[str(root/'nemo-diarize'),'--library',str(d/'fake.so'),'--model','fake.gguf']
+    weights=d/'explicit.gguf'; weights.touch()
+    base=[str(root/'nemo-diarize'),'--library',str(d/'fake.so')]
+    cmd=base+['--model',str(weights)]
     for mode in ['offline','chunked']:
         p=subprocess.run(cmd+['--mode',mode,str(audio)],check=True,capture_output=True,text=True)
         data=json.loads(p.stdout)
@@ -40,4 +42,35 @@ with tempfile.TemporaryDirectory() as d:
     for opts in [['--detect-threshold','nan'],['--gpu','2x'],['--preset','streaming'],['-o',str(audio)]]:
         p=subprocess.run(cmd+opts+[str(audio)],capture_output=True)
         assert p.returncode and not p.stdout
-print('PASS: offline/chunked, JSON, detection, stdout/file, invalid options and input protection')
+    # Isolated cache roots: no dependence on the developer's actual model cache.
+    env={**os.environ, 'HOME':str(d/'home'), 'XDG_CACHE_HOME':str(d/'xdg'),
+         'NEMO_SPEECH_MODEL_DIR':str(d/'custom')}
+    def cached(root, revision, name='Nemotron-3-Diarization'):
+        path=root/'nvidia'/name/revision/(name+'.q8_0.gguf')
+        path.parent.mkdir(parents=True,exist_ok=True); path.touch(); return path
+    def run_auto(options=(), expected=None, ok=True):
+        p=subprocess.run(base+list(options)+[str(audio)],capture_output=True,text=True,env=env)
+        assert (p.returncode==0)==ok, p.stderr
+        if expected: assert 'Model: '+str(expected) in p.stderr, p.stderr
+        if ok: json.loads(p.stdout)
+        else: assert not p.stdout
+        return p
+    run_auto(ok=False)
+    default=cached(Path(env['HOME'])/'.cache/nemo-speech/models','revision-a')
+    run_auto(expected=default)
+    xdg=cached(Path(env['XDG_CACHE_HOME'])/'nemo-speech/models','revision-b')
+    run_auto(expected=xdg)
+    custom=cached(Path(env['NEMO_SPEECH_MODEL_DIR']),'revision-c')
+    run_auto(expected=custom)
+    run_auto(['--model',str(weights)],expected=weights)
+    run_auto(['--model',str(d/'missing.gguf')],ok=False)
+    second=cached(Path(env['NEMO_SPEECH_MODEL_DIR']),'revision-d')
+    assert 'Multiple cached' in run_auto(ok=False).stderr
+    run_auto(['--model',str(weights)],expected=weights)
+    second.unlink()
+    # V2 discovery selects its own repository, never the V3 model.
+    v2=cached(Path(env['NEMO_SPEECH_MODEL_DIR']),'revision-v2','diar_streaming_sortformer_4spk-v2')
+    run_auto(['--preset','v2-offline'],expected=v2,ok=False)  # mock is V3 only
+    local=Path(env['HOME'])/'local.gguf'; local.touch()
+    run_auto(['--model','~/local.gguf'],expected=local)
+print('PASS: cached defaults, env precedence, explicit override, missing/ambiguous models; offline/chunked, JSON, detection, stdout/file, invalid options and input protection')
