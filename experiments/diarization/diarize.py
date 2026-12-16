@@ -13,11 +13,13 @@ ACTIVE = 0.60                    # Activity threshold, independently per speaker
 CLEAN_TARGET = 0.80              # Reference: target must exceed this value.
 CLEAN_OTHER = 0.20               # Reference/copy: every other speaker below this.
 MIN_OVERLAP_SECONDS = 0.20        # Strictly consecutive multi-speaker frames.
+OVERLAP_EDGE_THRESHOLD = 0.30     # Target probability accepted at overlap edges.
+OVERLAP_EDGE_MAX_MS = 150         # Maximum extension per side; 0 disables it.
 REFERENCE_SECONDS = 4.0
 MIN_REFERENCE_SECONDS = 1.0       # Below this, do not attempt extraction.
 REFERENCE_TRIM_SECONDS = 0.10     # Avoid uncertain edges of clean clips.
-CONTEXT_SECONDS = 0.50           # Separator input includes context on both sides.
-CROSSFADE_SECONDS = 0.01          # Blend inside overlap edges, preserving timing.
+CONTEXT_SECONDS = 0.50           # Extra separator context outside retained edges.
+CROSSFADE_SECONDS = 0.01          # Fade at extended edges, preserving timing.
 IDENTIFY_SPEAKERS = True
 IDENTIFY_SECONDS = 5.0
 IDENTIFY_MODEL = 'nemotron-asr'   # Small 0.6B ASR; never nemotron-transcribe.
@@ -76,6 +78,27 @@ def spans(mask, step, limit):
 
 def indices(a, b, length):
     return max(0, min(length, round(a*RATE))), max(0, min(length, round(b*RATE)))
+
+
+def extend_overlap_edges(core, probabilities, step, threshold, max_ms):
+    """Keep every core frame and grow each edge through consecutive target frames.
+
+    The budget is per original edge, rounded down to whole native timeslices.
+    Stop at the first probability below threshold; never jump across a gap.
+    Union of grown intervals merges touching/overlapping ranges before VoxLock.
+    """
+    extended = core.copy()
+    budget = int(np.floor(max_ms / (1000*step) + 1e-9))
+    if not budget or not core.any(): return extended
+    changes = np.diff(np.r_[False, core, False].astype(np.int8))
+    for start, end in zip(np.flatnonzero(changes == 1), np.flatnonzero(changes == -1)):
+        left, right = int(start), int(end)
+        while left > max(0, start-budget) and probabilities[left-1] >= threshold:
+            left -= 1
+        while right < min(len(core), end+budget) and probabilities[right] >= threshold:
+            right += 1
+        extended[left:right] = True
+    return extended
 
 
 def write_wav(path, data):
@@ -187,14 +210,19 @@ def pipeline(source, dest, supplied=None):
         clean = (p[:,speaker]>=CLEAN_TARGET) & (others<=CLEAN_OTHER)
         exclusive_ranges = spans(exclusive,step,duration)
         all_ranges = spans(activity,step,duration)
-        separation_ranges = spans(activity & overlap,step,duration)
+        overlap_core = activity & overlap
+        core_ranges = spans(overlap_core,step,duration)
+        separation_mask = extend_overlap_edges(overlap_core, p[:,speaker], step,
+                                              OVERLAP_EDGE_THRESHOLD, OVERLAP_EDGE_MAX_MS)
+        separation_ranges = spans(separation_mask,step,duration)
         candidates = [(a+REFERENCE_TRIM_SECONDS,b-REFERENCE_TRIM_SECONDS)
                       for a,b in spans(clean,step,duration) if b-a>2*REFERENCE_TRIM_SECONDS]
         candidates.sort(key=lambda t: t[1]-t[0], reverse=True)
         reference, provenance = gather(audio,candidates,REFERENCE_SECONDS)
         refpath = dest/'references'/(name+'.wav')
         if separation_ranges and len(reference): write_wav(refpath,reference)
-        LOG.info('%s: %d turns, %d overlaps, reference %.2f s',name,len(all_ranges),len(separation_ranges),len(reference)/RATE)
+        LOG.info('%s: %d turns, %d overlaps -> %d extended ranges, reference %.2f s',
+                 name,len(all_ranges),len(core_ranges),len(separation_ranges),len(reference)/RATE)
         track = np.memmap(work/(name+'.f32'), dtype='<f4',mode='w+',shape=(length,)); track[:] = 0
         operations=[]
         for n,(a,b) in enumerate(exclusive_ranges):
@@ -216,12 +244,13 @@ def pipeline(source, dest, supplied=None):
             if fade: weight[:fade]=np.linspace(0,1,fade); weight[-fade:]=np.linspace(1,0,fade)
             track[start:end]=track[start:end]*(1-weight)+excerpt*weight
             operations.append({'start':a,'end':b,'method':'separated','context':[lo/RATE,hi/RATE]})
-        # Uncertain activity, including rejected short overlaps, is explicitly
-        # left silent and reported rather than silently copying another voice.
-        resolved = exclusive | (activity & overlap if len(reference)>=MIN_REFERENCE_SECONDS*RATE else False)
+        # Accepted margins contain separated audio too. Other uncertain activity
+        # remains silent; rejected short overlaps never seed their own extension.
+        resolved = exclusive | (separation_mask if len(reference)>=MIN_REFERENCE_SECONDS*RATE else False)
         uncertain = spans(activity & ~resolved,step,duration)
         report={'speaker':sid,'file':name+'.wav','activity':all_ranges,'reference':provenance,
-                'reference_seconds':len(reference)/RATE,'overlaps':separation_ranges,
+                'reference_seconds':len(reference)/RATE,'overlaps':core_ranges,
+                'separation_ranges':separation_ranges,
                 'unresolved':unresolved,'uncertain_silenced':uncertain,'operations':operations}
         write_wav(dest/(name+'.wav'),track)
         intro, intro_ranges=gather(track,spans(resolved,step,duration),IDENTIFY_SECONDS)
@@ -280,6 +309,10 @@ def main():
         parser.error('Probability input must be outside the output directory')
     if dest.exists() and (not args.force or not dest.is_dir()): parser.error('Output exists: choose another directory or use -f')
     if not 0<=CLEAN_OTHER<ACTIVE<=CLEAN_TARGET<=1: parser.error('Invalid probability thresholds')
+    if not np.isfinite(OVERLAP_EDGE_THRESHOLD) or not 0<=OVERLAP_EDGE_THRESHOLD<=ACTIVE:
+        parser.error('OVERLAP_EDGE_THRESHOLD must be between 0 and ACTIVE')
+    if not np.isfinite(OVERLAP_EDGE_MAX_MS) or OVERLAP_EDGE_MAX_MS<0:
+        parser.error('OVERLAP_EDGE_MAX_MS must be finite and nonnegative')
     dest.parent.mkdir(parents=True,exist_ok=True)
     stage=Path(tempfile.mkdtemp(prefix=dest.name+'.in-progress-',dir=dest.parent))
     logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s',
@@ -302,4 +335,5 @@ def main():
 
 if __name__=='__main__':
     sys.exit(main())
+
 

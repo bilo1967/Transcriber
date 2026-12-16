@@ -18,8 +18,10 @@ class PipelineTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.original = {name:getattr(d,name) for name in
-                         ('SEPARATE_COMMAND','IDENTIFY_SPEAKERS','HUSH_COMMAND','MIN_REFERENCE_SECONDS','NEMO')}
+                         ('SEPARATE_COMMAND','IDENTIFY_SPEAKERS','HUSH_COMMAND','MIN_REFERENCE_SECONDS','NEMO',
+                          'OVERLAP_EDGE_THRESHOLD','OVERLAP_EDGE_MAX_MS')}
         d.IDENTIFY_SPEAKERS=False; d.HUSH_COMMAND=[]
+        d.OVERLAP_EDGE_THRESHOLD=.30; d.OVERLAP_EDGE_MAX_MS=150
         # A controlled separator attenuates the mixture; it is not a quality test.
         separator=self.root/'separator.py'
         separator.write_text('import sys,subprocess\nsubprocess.run(["ffmpeg","-nostdin","-loglevel","error","-y","-i",sys.argv[1],"-af","volume=0.25",sys.argv[2]],check=True)\n')
@@ -72,6 +74,30 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(data['speakers'][0]['unresolved'])
         self.assertEqual(self.read(out/'speaker_01.wav')[round(2.2*d.RATE)],0)
 
+    def test_extended_margins_are_separated_and_keep_original_timing(self):
+        with np.load(self.prob) as archive: p=archive['probabilities'].copy()
+        p[195:200,1]=.4; p[250:255,1]=.4  # Low-confidence margins, not active cores.
+        p[194,1]=.29; p[255,1]=.29        # Stop rather than jump over a low frame.
+        p[193,1]=.4; p[256,1]=.4
+        np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
+        out=self.pipeline(); track=self.read(out/'speaker_02.wav')
+        report=json.loads((out/'processing.json').read_text())
+        speaker=report['speakers'][1]
+        self.assertEqual(speaker['overlaps'],[[2.,2.5]])
+        np.testing.assert_allclose(speaker['separation_ranges'],[[1.95,2.55]])
+        separated=[op for op in speaker['operations'] if op['method']=='separated']
+        self.assertEqual(len(separated),1)
+        np.testing.assert_allclose(separated[0]['context'],[1.45,3.05])
+        self.assertEqual(len(track),len(self.samples))
+        for t in (1.97,2.,2.2,2.5,2.53):
+            self.assertAlmostEqual(track[round(t*d.RATE)],.1,places=3)
+        self.assertEqual(track[round(1.94*d.RATE)],0)
+        self.assertEqual(track[round(2.56*d.RATE)],0)
+        self.assertLess(track[round(1.95*d.RATE)],track[round(1.97*d.RATE)])
+        np.testing.assert_allclose(speaker['introduction_source'][0],[1.95,2.55])
+        self.assertEqual(json.loads((out/'overlaps.json').read_text()),[{'start':2.,'end':2.5}])
+        self.assertEqual(report['parameters']['OVERLAP_EDGE_MAX_MS'],150)
+
     def test_wrong_separator_length_fails(self):
         d.SEPARATE_COMMAND=['ffmpeg','-nostdin','-loglevel','error','-y','-i','{input}','-t','0.1','{output}']
         with self.assertRaisesRegex(RuntimeError,'output length'):
@@ -107,6 +133,31 @@ class PipelineTests(unittest.TestCase):
     def test_consecutive_frames_only(self):
         self.assertEqual(d.spans(np.array([1,1,0,1],bool),.1,1),[(0.,.2),(.30000000000000004,.4)])
 
+    def test_edge_growth_budget_barriers_and_disabled_extension(self):
+        core=np.zeros(12,dtype=bool); core[4:7]=True
+        probabilities=np.full(12,.4)
+        # 25 ms at 10 ms cadence permits only two complete frames per side.
+        grown=d.extend_overlap_edges(core,probabilities,.01,.3,25)
+        np.testing.assert_array_equal(np.flatnonzero(grown),np.arange(2,9))
+        for budget in (0,9):
+            np.testing.assert_array_equal(d.extend_overlap_edges(core,probabilities,.01,.3,budget),core)
+        probabilities[3]=.29; probabilities[8]=.29
+        grown=d.extend_overlap_edges(core,probabilities,.01,.3,150)
+        np.testing.assert_array_equal(np.flatnonzero(grown),np.arange(4,8))
+        np.testing.assert_array_equal(core,np.isin(np.arange(12),[4,5,6]))  # No mutation.
+        # Core is retained even if its probabilities would fail the edge threshold.
+        probabilities[:]=0
+        np.testing.assert_array_equal(d.extend_overlap_edges(core,probabilities,.01,.3,150),core)
+
+    def test_edge_growth_merges_touching_ranges_and_clips_at_file_edges(self):
+        core=np.zeros(16,dtype=bool); core[3:5]=True; core[9:11]=True
+        grown=d.extend_overlap_edges(core,np.full(16,.3),.01,.3,20)
+        self.assertEqual(d.spans(grown,.01,1),[(.01,.13)])
+        core[:]=False; core[:2]=True; core[-2:]=True
+        grown=d.extend_overlap_edges(core,np.full(16,.3),.01,.3,150)
+        self.assertTrue(grown.all())
+        self.assertFalse(d.extend_overlap_edges(np.zeros(16,bool),np.ones(16),.01,.3,150).any())
+
     @unittest.skipUnless(shutil.which('cc'),'C compiler needed for native ABI transport test')
     def test_native_stream_retains_compacted_frames(self):
         # Simulate a 20-second retention horizon, revised tail and 8 speakers.
@@ -141,3 +192,4 @@ int nemo_speech_diar_frame_probs(void*s,float*out,size_t cap){int64_t start=nemo
 
 
 if __name__=='__main__': unittest.main()
+

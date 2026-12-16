@@ -69,11 +69,37 @@ NeMo gira in un processo separato, liberando la GPU prima di VoxLock e ASR.
 - Tratto esclusivo copiabile: target attivo, tutti gli altri al massimo 0,20.
 - Campione: target almeno 0,80, tutti gli altri al massimo 0,20; esclusi
   0,10 secondi ai bordi. Tratti ordinati dal più lungo, aggregati fino a 4 secondi.
-- Estrazione soltanto sulle sovrapposizioni effettive, con 0,50 secondi di
-  contesto ai lati. Minimo campione iniziale: 1 secondo, configurabile.
+- Estrazione sulle sovrapposizioni effettive, estese per speaker ai margini
+  secondo i parametri descritti sotto. Minimo campione iniziale: 1 secondo.
 - Intervalli incerti, sovrapposizioni troppo brevi e sovrapposizioni senza
-  campione sufficiente restano silenziosi e sono segnalati in `processing.json`.
-  Non sono scambiati per tratti puliti.
+  campione sufficiente restano silenziosi e sono segnalati in `processing.json`,
+  salvo i margini accettati ed elaborati dal separatore. Non sono copiati come
+  tratti puliti.
+
+### Estensione dei segmenti separati
+
+I parametri sono in cima a `diarize.py`:
+
+| Parametro | Default | Uso |
+| --- | --- | --- |
+| `ACTIVE` | `0.60` | Soglia principale, usata per individuare l'attività e gli overlap |
+| `OVERLAP_EDGE_THRESHOLD` | `0.30` | Probabilità minima dello speaker accettata nei margini, tra 0 e `ACTIVE` |
+| `OVERLAP_EDGE_MAX_MS` | `150` | Massima estensione in millisecondi per lato; `0` la disattiva |
+| `CONTEXT_SECONDS` | `0.50` | Contesto aggiuntivo per VoxLock, oltre i margini conservati; poi scartato |
+| `CROSSFADE_SECONDS` | `0.01` | Dissolvenza ai nuovi bordi esterni del segmento |
+
+Ogni segmento originale resta incluso. Da ciascun bordo si accettano solo
+timeslice consecutivi con probabilità dello speaker almeno pari alla soglia
+ridotta, fermandosi al primo valore inferiore o al massimo temporale.
+Il massimo è arrotondato per difetto a timeslice interi (150 ms = 15 frame
+con cadenza 10 ms). L'estensione si ferma anche ai limiti del file.
+Gli overlap troppo brevi non avviano nuove estensioni; i segmenti dello stesso
+speaker che si toccano o sovrappongono dopo l'estensione vengono uniti.
+
+VoxLock elabora i margini insieme al segmento; l'audio separato viene reinserito
+nelle posizioni originali, conservando il fade sui bordi estesi.
+Ogni intervallo risultante usa ancora una chiamata separata a VoxLock.
+I criteri per selezionare i campioni vocali restano quelli indicati sopra.
 
 Ogni traccia WAV ha esattamente il numero di campioni della conversione
 iniziale. L'output del separatore deve avere uguale lunghezza: non vengono
@@ -97,6 +123,10 @@ va verificato ascoltando; per ora non si stima un offset automatico.
   possono quindi differire anche usando gli stessi pesi e lo stesso preset.
 - `overlaps.json`: eventi di sovrapposizione effettiva.
 - `processing.json`: parametri, campioni sorgente, operazioni e tratti incerti.
+  Per speaker, `overlaps` conserva gli intervalli originali, mentre
+  `separation_ranges` contiene quelli estesi e uniti richiesti al separatore;
+  `operations` riporta le elaborazioni eseguite e `unresolved` quelle non eseguite.
+  I turni in `diarization.json`/RTTM e gli overlap globali non vengono estesi.
 - `README.txt`: spiegazione semplice e indizi testuali sugli speaker.
 - `pipeline.log`: passaggi e diagnostica dei programmi.
 
@@ -127,4 +157,5 @@ python3 -m unittest discover -s experiments/diarization -p 'test_*.py' -v
 I test usano probabilità e separatori controllati, con conversione ffmpeg reale.
 Non misurano qualità di Nemotron/VoxLock né disponibilità CUDA: queste prove
 richiedono la workstation e i modelli installati.
+
 
