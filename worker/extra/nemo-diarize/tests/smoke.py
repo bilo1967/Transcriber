@@ -5,10 +5,10 @@ root=Path(__file__).resolve().parents[1]
 header=(root/'include/nemo_speech/diar.h').read_text()
 import re
 functions=re.findall(r'NEMO_SPEECH_ASR_API\s+([^;]+);',header)
-code='#include "nemo_speech/diar.h"\nextern "C" {\nconst char* nemo_speech_asr_last_error(){return "mock error";}\n'
+code='#include <cstdio>\n#include <cstdlib>\n#include "nemo_speech/diar.h"\nextern "C" {\nconst char* nemo_speech_asr_last_error(){return "mock error";}\n'
 for sig in functions:
     name=re.search(r'(nemo_speech_diar_\w+)\(',sig).group(1)
-    if name.endswith('_create'): body='*out=(nemo_speech_diar_model*)1; return (nemo_speech_asr_status)0;'
+    if name.endswith('_create'): body='if(const char* record=std::getenv("TEST_MODEL_PATH")){FILE* f=std::fopen(record,"w"); if(f){std::fputs(cfg->model_path,f); std::fclose(f);}} *out=(nemo_speech_diar_model*)1; return (nemo_speech_asr_status)0;'
     elif name.endswith('_offline_f32') or name.endswith('_stream_open'): body='*out=(nemo_speech_diar_stream*)1; return (nemo_speech_asr_status)0;'
     elif name.endswith('_num_speakers'): body='return 8;'
     elif name.endswith('_seconds_per_frame'): body='return .01;'
@@ -44,14 +44,15 @@ with tempfile.TemporaryDirectory() as d:
         assert p.returncode and not p.stdout
     # Isolated cache roots: no dependence on the developer's actual model cache.
     env={**os.environ, 'HOME':str(d/'home'), 'XDG_CACHE_HOME':str(d/'xdg'),
-         'NEMO_SPEECH_MODEL_DIR':str(d/'custom')}
+         'NEMO_SPEECH_MODEL_DIR':str(d/'custom'), 'TEST_MODEL_PATH':str(d/'selected.txt')}
     def cached(root, revision, name='Nemotron-3-Diarization'):
         path=root/'nvidia'/name/revision/(name+'.q8_0.gguf')
         path.parent.mkdir(parents=True,exist_ok=True); path.touch(); return path
     def run_auto(options=(), expected=None, ok=True):
         p=subprocess.run(base+list(options)+[str(audio)],capture_output=True,text=True,env=env)
         assert (p.returncode==0)==ok, p.stderr
-        if expected: assert 'Model: '+str(expected) in p.stderr, p.stderr
+        if expected: assert (d/'selected.txt').read_text()==str(expected), p.stderr
+        if ok: assert 'Model:' not in p.stderr and '.gguf' not in p.stderr, p.stderr
         if ok: json.loads(p.stdout)
         else: assert not p.stdout
         return p
@@ -73,4 +74,15 @@ with tempfile.TemporaryDirectory() as d:
     run_auto(['--preset','v2-offline'],expected=v2,ok=False)  # mock is V3 only
     local=Path(env['HOME'])/'local.gguf'; local.touch()
     run_auto(['--model','~/local.gguf'],expected=local)
+    # Preserve the cache spelling even when the directory is a symbolic link.
+    moved=d/'physical-cache'; Path(env['NEMO_SPEECH_MODEL_DIR']).rename(moved)
+    Path(env['NEMO_SPEECH_MODEL_DIR']).symlink_to(moved, target_is_directory=True)
+    run_auto(expected=custom)
+    # The wrong C++ library should fail clearly before attempting ffmpeg.
+    (d/'wrong.cpp').write_text('extern "C" void unrelated() {}')
+    subprocess.run(['c++','-shared','-fPIC',str(d/'wrong.cpp'),'-o',str(d/'wrong.so')],check=True)
+    p=subprocess.run([str(root/'nemo-diarize'),'--library',str(d/'wrong.so'),
+                      '--model',str(weights),str(audio)],capture_output=True,text=True)
+    assert p.returncode and 'libnemo_speech_asr_c.so' in p.stderr
+    assert 'Decoding' not in p.stderr and not p.stdout
 print('PASS: cached defaults, env precedence, explicit override, missing/ambiguous models; offline/chunked, JSON, detection, stdout/file, invalid options and input protection')

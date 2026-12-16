@@ -20,7 +20,7 @@ python3 -m pip install numpy
 Controllare in cima a `diarize.py`:
 
 - `NEMO`: eseguibile, inizialmente `~/nemo-speech/bin/nemo-speech`.
-- `NEMO_LIBRARY`: percorso di `libnemo_speech_asr.so`. Se vuoto, cerca accanto
+- `NEMO_LIBRARY`: percorso di `libnemo_speech_asr_c.so`. Se vuoto, cerca accanto
   al binario e nelle directory `lib`/`lib64` sorelle. Le librerie CUDA e ggml
   del pacchetto devono restare disponibili al loader, come per il binario.
 - `NEMO_GGUF`: pesi Nemotron-3-Diarization. Se vuoto, esegue `pull` e cerca

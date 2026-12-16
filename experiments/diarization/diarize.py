@@ -114,9 +114,9 @@ def discover():
     if NEMO_LIBRARY: library = Path(NEMO_LIBRARY).expanduser().resolve()
     else:
         candidates = sorted(set(p.resolve() for d in (binary.parent,root/'lib',root/'lib64')
-                                for p in d.glob('libnemo_speech_asr.so*')))
+                                for p in d.glob('libnemo_speech_asr_c.so*')))
         if len(candidates) != 1:
-            raise RuntimeError('Set NEMO_LIBRARY to libnemo_speech_asr.so from the CUDA archive/build.')
+            raise RuntimeError('Set NEMO_LIBRARY to libnemo_speech_asr_c.so from the CUDA archive/build.')
         library = candidates[0]
     if not library.is_file(): raise RuntimeError(f'Native library not found: {library}')
     if NEMO_GGUF: model = Path(NEMO_GGUF).expanduser().resolve()
@@ -302,3 +302,4 @@ def main():
 
 if __name__=='__main__':
     sys.exit(main())
+

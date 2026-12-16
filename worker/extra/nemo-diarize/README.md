@@ -9,7 +9,7 @@ GGUF locali e la libreria condivisa NeMo con le sue dipendenze.
 ```sh
 cd worker/extra/nemo-diarize
 make
-./nemo-diarize --library /percorso/libnemo_speech_asr.so \
+./nemo-diarize --library /percorso/libnemo_speech_asr_c.so \
   --preset v3-offline -o probabilita.json registrazione.mp3
 ```
 
@@ -17,6 +17,9 @@ Senza `-o` scrive JSON su stdout; log ed errori vanno su stderr.
 `--gpu 0` è il default, `--gpu -1` usa la CPU. Compilare sulla workstation
 per compatibilità con il sistema locale; il binario generato è escluso da Git.
 La libreria viene caricata con dlopen; la compilazione non richiede CUDA o NeMo.
+Serve `libnemo_speech_asr_c.so`, che espone la C ABI: `libnemo_speech_asr.so`
+è la libreria C++ e non espone le funzioni `nemo_speech_diar_*`.
+La verifica della ABI precede la decodifica audio.
 
 ## Modello predefinito
 
@@ -35,7 +38,8 @@ Se una radice non contiene il modello passa alla successiva. Se contiene più
 revisioni, elenca i candidati e richiede `--model`, senza scegliere in base alla
 data dei file. Un parametro esplicito inesistente è un errore, senza fallback.
 I percorsi con `~/` vengono espansi. La ricerca è soltanto locale e non scarica
-pesi. Il percorso selezionato viene scritto su stderr.
+pesi. I percorsi vengono mostrati soltanto negli errori; i link simbolici
+non vengono risolti nel percorso reale durante la ricerca.
 
 Layout e nomi dei file corrispondono ad `app/model_store.cpp` e
 `models/index.json` di NeMo-Speech.cpp.

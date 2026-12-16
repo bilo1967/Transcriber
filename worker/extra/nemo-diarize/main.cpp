@@ -19,15 +19,16 @@
 
 struct API {
     void* handle;
+    std::string library_path;
 #define FN(name) decltype(&nemo_speech_diar_##name) name
     FN(create); FN(destroy); FN(num_speakers); FN(seconds_per_frame);
     FN(offline_f32); FN(stream_open); FN(stream_push_f32); FN(stream_finish);
     FN(stream_close); FN(frame_count); FN(frame_probs_start); FN(frame_probs);
 #undef FN
     decltype(&nemo_speech_asr_last_error) error;
-    explicit API(const std::string& path) {
+    explicit API(const std::string& path) : library_path(path) {
         handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-        if (!handle) throw std::runtime_error(dlerror());
+        if (!handle) throw std::runtime_error("Cannot load library " + path + ": " + dlerror());
         try {
 #define LOAD(name) name = reinterpret_cast<decltype(name)>(symbol("nemo_speech_diar_" #name))
             LOAD(create); LOAD(destroy); LOAD(num_speakers); LOAD(seconds_per_frame);
@@ -39,7 +40,8 @@ struct API {
     }
     void* symbol(const char* name) {
         void* p = dlsym(handle, name);
-        if (!p) throw std::runtime_error(std::string("Missing ABI symbol: ") + name);
+        if (!p) throw std::runtime_error("Library " + library_path + " does not export " + name +
+            "; use libnemo_speech_asr_c.so (the NeMo C ABI library)");
         return p;
     }
     void check(nemo_speech_asr_status status) {
@@ -127,7 +129,7 @@ std::string resolve_model(const std::string& explicit_path, const std::string& p
         for (const auto& entry : fs::directory_iterator(directory)) {
             if (!entry.is_directory()) continue;
             auto file = entry.path() / (name + ".q8_0.gguf");
-            if (fs::is_regular_file(file)) candidates.push_back(fs::canonical(file));
+            if (fs::is_regular_file(file)) candidates.push_back(file);
         }
         std::sort(candidates.begin(), candidates.end());
         candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
@@ -143,14 +145,14 @@ std::string resolve_model(const std::string& explicit_path, const std::string& p
 
 int main(int argc, char** argv) {
     try {
-        std::string library="libnemo_speech_asr.so", model, input, output, preset="v3-offline", mode="offline";
+        std::string library="libnemo_speech_asr_c.so", model, input, output, preset="v3-offline", mode="offline";
         int gpu=0; double threshold=.6;
         for (int i=1;i<argc;++i) {
             std::string a=argv[i];
             if (a=="--help" || a=="-h") {
                 std::cout << "nemo-diarize [options] AUDIO\n"
                     "  --model PATH                override cached Q8_0 model\n"
-                    "  --library PATH              libnemo_speech_asr.so path\n"
+                    "  --library PATH              libnemo_speech_asr_c.so path\n"
                     "  --preset v3-offline|v2-offline (default v3-offline)\n"
                     "  --mode offline|chunked      default offline: full attention, model length limit\n"
                     "  --gpu N                     GPU index; -1 CPU (default 0)\n"
@@ -175,20 +177,23 @@ int main(int argc, char** argv) {
         if (preset!="v3-offline" && preset!="v2-offline") throw std::runtime_error("Invalid preset");
         if (mode!="offline" && mode!="chunked") throw std::runtime_error("Invalid mode");
         model = resolve_model(model, preset);
-        std::cerr << "Model: " << model << '\n';
         // Never allow an output path to overwrite the input, weights or library.
         for (const auto& source : {input,model,library}) {
             char* src=realpath(source.c_str(),nullptr); char* dst=output.empty()?nullptr:realpath(output.c_str(),nullptr);
             bool same=src && dst && std::string(src)==dst; free(src); free(dst);
             if (same) throw std::runtime_error("Output aliases an input file");
         }
+        API api(library);
         std::cerr << "Decoding audio at 16000 Hz mono\n";
         auto audio=decode(input);
-        API api(library);
         nemo_speech_diar_model_config cfg{}; cfg.size=sizeof(cfg); cfg.model_path=model.c_str();
         cfg.gpu=gpu; cfg.preset=preset=="v2-offline" ? "offline" : "v3-offline"; cfg.left_context_frames=-1;
         nemo_speech_diar_model* raw_model=nullptr;
-        api.check(api.create(&cfg,&raw_model));
+        auto create_status = api.create(&cfg,&raw_model);
+        if (create_status) {
+            const char* error = api.error();
+            throw std::runtime_error("Cannot load model " + model + ": " + (error ? error : "NeMo failure"));
+        }
         auto deletemodel=[&](auto* p){api.destroy(p);};
         std::unique_ptr<nemo_speech_diar_model,decltype(deletemodel)> owner(raw_model,deletemodel);
         int channels=api.num_speakers(raw_model); double step=api.seconds_per_frame(raw_model);
