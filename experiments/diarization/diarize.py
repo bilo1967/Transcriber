@@ -68,17 +68,17 @@ MIN_OVERLAP_SECONDS = 0.20
 # L'espansione si ferma al PRIMO frame sotto soglia: non salta i buchi.
 # Intervallo ammesso: 0..ACTIVE. Zero accetta anche frame con probabilità zero,
 # ma sempre entro il limite temporale OVERLAP_EDGE_MAX_MS.
-OVERLAP_EDGE_THRESHOLD = 0.30
+OVERLAP_EDGE_THRESHOLD = 0.15
 
 # Estensione MASSIMA in MILLISECONDI, separatamente PRIMA e DOPO ciascun
 # intervallo originale dello speaker dentro un overlap accettato.
-# 150 significa fino a 150 ms prima + 150 ms dopo, non 150 ms totali.
+# 175 significa fino a 175 ms prima + 175 ms dopo, non 175 ms totali.
 # Aumentare: permette margini più lunghi, soltanto finché la soglia sopra regge.
 # Diminuire: limita il recupero dei bordi. Zero disattiva l'estensione.
-# Arrotondato per difetto a frame interi; 150 ms = 15 frame se il passo è 10 ms.
+# Arrotondato per difetto a frame interi: con passo di 10 ms, 175 ms consentono\n# 17 frame, ossia 170 ms effettivi per lato (non 175 ms).
 # Un limite inferiore a un frame non aggiunge nulla. Mai oltre i bordi del file.
 # L'audio SEPARATO dei margini viene conservato nella traccia finale.
-OVERLAP_EDGE_MAX_MS = 150
+OVERLAP_EDGE_MAX_MS = 175
 
 # Durata desiderata del CAMPIONE VOCALE, in SECONDI, non del turno da separare.
 # Prende prima il tratto pulito più lungo, poi altri, fino a questo totale.
@@ -94,11 +94,11 @@ REFERENCE_SECONDS = 4.0
 MIN_REFERENCE_SECONDS = 1.0
 
 # SECONDI rimossi da CIASCUN BORDO di ogni tratto pulito candidato al campione.
-# 0.10 toglie 100 ms all'inizio e 100 ms alla fine; non riguarda le tracce finali.
+# 0.05 toglie 50 ms all'inizio e 50 ms alla fine; non riguarda le tracce finali.
 # Aumentare: campioni più lontani dai cambi turno, ma meno materiale disponibile;
 # i tratti lunghi al massimo due volte questo valore vengono esclusi.
 # Diminuire: più materiale, inclusi bordi meno sicuri. Zero non rifila i campioni.
-REFERENCE_TRIM_SECONDS = 0.10
+REFERENCE_TRIM_SECONDS = 0.05
 
 # SECONDI di audio originale forniti IN PIÙ al separatore su CIASCUN LATO
 # dell'intervallo già esteso con OVERLAP_EDGE_*. Questo contesto è poi SCARTATO.
@@ -113,7 +113,7 @@ CONTEXT_SECONDS = 0.50
 # Diminuire: attenuazione più breve, con possibile raccordo più brusco.
 # Zero disattiva la dissolvenza; per clip corte è limitata a metà della clip.
 # Si miscela con la traccia già presente: se lì c'è silenzio, sfuma verso silenzio.
-CROSSFADE_SECONDS = 0.01
+CROSSFADE_SECONDS = 0.02
 
 # True: produce un indizio testuale per riconoscere ciascuno speaker.
 # False: salta queste chiamate ASR, risparmiando tempo; le tracce restano prodotte.

@@ -68,7 +68,7 @@ NeMo gira in un processo separato, liberando la GPU prima di VoxLock e ASR.
   l'evento globale; l'estrazione resta specifica per ciascuno speaker attivo.
 - Tratto esclusivo copiabile: target attivo, tutti gli altri al massimo 0,20.
 - Campione: target almeno 0,80, tutti gli altri al massimo 0,20; esclusi
-  0,10 secondi ai bordi. Tratti ordinati dal più lungo, aggregati fino a 4 secondi.
+  0,05 secondi ai bordi. Tratti ordinati dal più lungo, aggregati fino a 4 secondi.
 - Estrazione sulle sovrapposizioni effettive, estese per speaker ai margini
   secondo i parametri descritti sotto. Minimo campione iniziale: 1 secondo.
 - Intervalli incerti, sovrapposizioni troppo brevi e sovrapposizioni senza
@@ -90,13 +90,13 @@ Ogni confronto si applica al singolo frame, non alla media dell'intero segmento.
 | `CLEAN_TARGET` | `0.80`: probabilità minima del target nei campioni vocali | Meno materiale candidato, più selettivo | Più materiale, potenzialmente meno affidabile |
 | `CLEAN_OTHER` | `0.20`: probabilità massima ammessa per ciascuno degli altri speaker nei campioni e nei tratti copiati | Accetta più tratti, con maggior rischio di altre voci | Richiede gli altri speaker più sicuramente assenti; meno tratti disponibili |
 | `MIN_OVERLAP_SECONDS` | `0.20 s`: durata minima dell'evento globale con almeno due speaker attivi, prima di estenderne i bordi | Scarta più overlap brevi | Conserva più overlap brevi, anche falsi allarmi |
-| `OVERLAP_EDGE_THRESHOLD` | `0.30`: probabilità minima del solo target nei frame aggiunti ai bordi | Margini più selettivi, che possono fermarsi prima | Recupera anche code deboli, con maggior rischio di rumore |
-| `OVERLAP_EDGE_MAX_MS` | `150 ms per lato`: tetto all'estensione prima e dopo ciascun intervallo originale dello speaker dentro l'overlap | Permette margini più lunghi se la soglia regge | Limita i margini; zero disattiva l'estensione |
+| `OVERLAP_EDGE_THRESHOLD` | `0.15`: probabilità minima del solo target nei frame aggiunti ai bordi | Margini più selettivi, che possono fermarsi prima | Recupera anche code deboli, con maggior rischio di rumore |
+| `OVERLAP_EDGE_MAX_MS` | `175 ms per lato`: tetto all'estensione prima e dopo ciascun intervallo originale dello speaker dentro l'overlap | Permette margini più lunghi se la soglia regge | Limita i margini; zero disattiva l'estensione |
 | `REFERENCE_SECONDS` | `4 s`: totale desiderato del campione, concatenando i tratti puliti dal più lungo | Usa più materiale, se disponibile | Usa un campione più corto |
 | `MIN_REFERENCE_SECONDS` | `1 s`: durata minima del campione per autorizzare l'isolamento | Più speaker senza campione sufficiente e più overlap irrisolti | Accetta campioni più corti, meno rappresentativi |
-| `REFERENCE_TRIM_SECONDS` | `0.10 s per lato`: audio scartato ai bordi di ogni tratto candidato al campione | Evita maggiormente i cambi turno, riducendo il materiale | Conserva più materiale e bordi meno sicuri; zero non rifila |
+| `REFERENCE_TRIM_SECONDS` | `0.05 s per lato`: audio scartato ai bordi di ogni tratto candidato al campione | Evita maggiormente i cambi turno, riducendo il materiale | Conserva più materiale e bordi meno sicuri; zero non rifila |
 | `CONTEXT_SECONDS` | `0.50 s per lato`: audio in più passato a VoxLock oltre i margini conservati, poi scartato | Più contesto e lavoro, senza allungare direttamente il segmento reinserito | Meno contesto e lavoro; zero non aggiunge contesto |
-| `CROSSFADE_SECONDS` | `0.01 s per lato`: dissolvenza dentro i bordi estesi del segmento reinserito | Raccordo più graduale, ma attenuazione più lunga della voce | Raccordo più breve e potenzialmente brusco; zero disattiva il fade |
+| `CROSSFADE_SECONDS` | `0.02 s per lato`: dissolvenza dentro i bordi estesi del segmento reinserito | Raccordo più graduale, ma attenuazione più lunga della voce | Raccordo più breve e potenzialmente brusco; zero disattiva il fade |
 | `IDENTIFY_SECONDS` | `5 s`: primi secondi di attività conservata per la frase identificativa | Indizio più lungo e più lavoro ASR | Indizio più corto, con meno contesto |
 
 I dettagli sono commentati anche direttamente sopra ogni assegnazione nello
@@ -105,9 +105,9 @@ script. Mantenere `0 <= CLEAN_OTHER < ACTIVE <= CLEAN_TARGET <= 1` e
 `MIN_REFERENCE_SECONDS` non deve superare `REFERENCE_SECONDS`.
 
 **Esempio dei margini:** un intervallo da 10,000 a 11,000 secondi, con limite
-150 ms per lato, può diventare al massimo 9,850–11,150. Si ferma prima se
+175 ms per lato e passo di 10 ms, può diventare al massimo 9,830–11,170:\nil limite viene arrotondato per difetto a 17 frame, ossia 170 ms per lato. Si ferma prima se
 incontra un frame del target sotto `OVERLAP_EDGE_THRESHOLD`. Abbassare questa
-soglia non obbliga ad aggiungere tutti i 150 ms; alzare il limite temporale
+soglia non obbliga ad raggiungere il limite temporale; alzare il limite temporale
 non permette di saltare un frame sotto soglia.
 
 **Margine e contesto hanno effetti diversi:** il margine esteso viene
