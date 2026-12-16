@@ -75,10 +75,38 @@ OVERLAP_EDGE_THRESHOLD = 0.15
 # 175 significa fino a 175 ms prima + 175 ms dopo, non 175 ms totali.
 # Aumentare: permette margini più lunghi, soltanto finché la soglia sopra regge.
 # Diminuire: limita il recupero dei bordi. Zero disattiva l'estensione.
-# Arrotondato per difetto a frame interi: con passo di 10 ms, 175 ms consentono\n# 17 frame, ossia 170 ms effettivi per lato (non 175 ms).
+# Arrotondato per difetto a frame interi: con passo di 10 ms, 175 ms consentono
+# 17 frame, ossia 170 ms effettivi per lato (non 175 ms).
 # Un limite inferiore a un frame non aggiunge nulla. Mai oltre i bordi del file.
 # L'audio SEPARATO dei margini viene conservato nella traccia finale.
 OVERLAP_EDGE_MAX_MS = 175
+
+# Bordi INTERNI tra due turni dello STESSO speaker, senza turni di altri
+# speaker nella pausa. Non riguarda i bordi esterni della registrazione e non
+# richiede una durata massima della pausa: il centro può restare silenzioso.
+# Probabilità MINIMA del target nei frame aggiunti da ciascun bordo interno.
+# Diminuire: recupera code più deboli, ma anche più rumore/musica dell'originale.
+# Aumentare: si ferma prima. Stop al primo frame sotto soglia, senza saltare buchi.
+# Nessuna ulteriore soglia sugli altri: vale l'assenza di turni intermedi (ACTIVE).
+SAME_SPEAKER_EDGE_THRESHOLD = 0.15
+
+# MILLISECONDI massimi per ciascun bordo interno: fine del primo turno e
+# inizio del successivo. 175 permette fino a 175 ms da CIASCUN lato della pausa.
+# Aumentare: può recuperare più audio, solo finché regge la soglia precedente.
+# Diminuire: conserva meno margine. Zero disattiva questa regola.
+# Arrotondato per difetto a frame interi (175 ms -> 170 ms con passo 10 ms).
+# Se i margini si incontrano il tratto è continuo; altrimenti resta silenzio
+# al centro. Questi margini sono COPIATI (o trattati con Hush se configurato),
+# non isolati con VoxLock. Non modificano i campioni vocali né i turni RTTM.
+SAME_SPEAKER_EDGE_MAX_MS = 175
+
+# Modalità predefinita, modificabile dalla CLI con --separation split|merge.
+# merge: concatena le clip con il loro contesto e chiama VoxLock una volta per
+# speaker; usa una mappa in campioni per reinserire solo gli intervalli previsti.
+# split: chiama VoxLock separatamente per ciascun intervallo con contesto.
+# I tagli della concatenazione cambiano il contesto/stato del modello: tempi
+# e qualità vanno confrontati, non si presume che gli output siano identici.
+SEPARATION_MODE = 'merge'
 
 # Durata desiderata del CAMPIONE VOCALE, in SECONDI, non del turno da separare.
 # Prende prima il tratto pulito più lungo, poi altri, fino a questo totale.
@@ -161,6 +189,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import wave
 import numpy as np
 
@@ -219,6 +248,95 @@ def extend_overlap_edges(core, probabilities, step, threshold, max_ms):
             right += 1
         extended[left:right] = True
     return extended
+
+
+def same_speaker_edges(active, probabilities, speaker, step, threshold, max_ms):
+    """Estende solo i bordi affacciati su una pausa tra turni dello stesso speaker.
+
+    La presenza di qualunque frame ACTIVE di un altro speaker nella pausa
+    impedisce entrambe le estensioni. Nessun limite alla durata della pausa.
+    Si analizzano i turni originali, non quelli già estesi, evitando propagazioni.
+    """
+    extra = np.zeros(len(active), dtype=bool)
+    budget = int(np.floor(max_ms / (1000*step) + 1e-9))
+    if not budget: return extra
+    changes = np.diff(np.r_[False, active[:,speaker], False].astype(np.int8))
+    starts, ends = np.flatnonzero(changes == 1), np.flatnonzero(changes == -1)
+    other = np.any(np.delete(active, speaker, axis=1), axis=1)
+    for left, right in zip(ends[:-1], starts[1:]):
+        if other[left:right].any(): continue
+        i = left
+        while i < min(right, left+budget) and probabilities[i] >= threshold:
+            extra[i] = True
+            i += 1
+        i = right-1
+        while i >= max(left, right-budget) and probabilities[i] >= threshold:
+            extra[i] = True
+            i -= 1
+    return extra
+
+
+def separate_ranges(audio, track, ranges, reference, work, name, mode):
+    """Separa in una chiamata per speaker oppure una per intervallo.
+
+    Ogni clip include il suo contesto originale, anche se duplica quello di
+    un'altra clip. In merge si concatenano le clip in ordine cronologico senza
+    riempire le pause originali. Gli offset interi indicano esattamente dove
+    prelevare il risultato; il contesto viene scartato prima del reinserimento.
+    """
+    if mode not in ('split', 'merge'): raise ValueError('Invalid separation mode')
+    begin_all = time.perf_counter()
+    plans, offset = [], 0
+    for a,b in ranges:
+        start,end = indices(a,b,len(audio))
+        lo,hi = indices(max(0,a-CONTEXT_SECONDS),min(len(audio)/RATE,b+CONTEXT_SECONDS),len(audio))
+        plans.append({'start':a,'end':b,'source_samples':[start,end],
+                      'context_samples':[lo,hi],'joined_samples':[offset,offset+hi-lo]})
+        offset += hi-lo
+    calls, elapsed = 0, 0.0
+
+    def process(data, suffix):
+        nonlocal calls, elapsed
+        begin = time.perf_counter()
+        result = transform(SEPARATE_COMMAND,data,reference,work,suffix)
+        elapsed += time.perf_counter()-begin
+        calls += 1
+        return result
+
+    merged_input = merged_output = None
+    if plans and mode == 'merge':
+        # File-backed array: avoid concatenating long audio in RAM.
+        merged_input = np.memmap(work/(name+'-joined.f32'),dtype='<f4',mode='w+',shape=(offset,))
+        for plan in plans:
+            lo,hi = plan['context_samples']; x,y = plan['joined_samples']
+            merged_input[x:y] = audio[lo:hi]
+        merged_input.flush()
+        merged_output = process(merged_input,name+'-merged')
+    operations = []
+    for n,plan in enumerate(plans):
+        start,end = plan['source_samples']; lo,hi = plan['context_samples']
+        if mode == 'merge':
+            base = plan['joined_samples'][0]
+            excerpt = np.array(merged_output[base+start-lo:base+end-lo])
+            plan['output_extract_samples'] = [base+start-lo,base+end-lo]
+        else:
+            data = process(audio[lo:hi],f'{name}-overlap-{n}')
+            excerpt = np.array(data[start-lo:end-lo])
+            plan['output_extract_samples'] = [start-lo,end-lo]
+        if len(excerpt) != end-start: raise RuntimeError('Invalid separator extraction offsets')
+        fade = min(round(CROSSFADE_SECONDS*RATE),len(excerpt)//2)
+        weight = np.ones(len(excerpt),dtype=np.float32)
+        if fade:
+            weight[:fade] = np.linspace(0,1,fade)
+            weight[-fade:] = np.linspace(1,0,fade)
+        track[start:end] = track[start:end]*(1-weight)+excerpt*weight
+        operations.append({'start':plan['start'],'end':plan['end'],'method':'separated',
+                           'context':[lo/RATE,hi/RATE]})
+    stats = {'mode':mode,'calls':calls,'input_seconds':offset/RATE,
+             'wall_seconds':time.perf_counter()-begin_all,'transform_wall_seconds':elapsed,'segments':plans}
+    LOG.info('%s separation=%s calls=%d input=%.3fs wall=%.3fs (includes conversion/IO)',
+             name,mode,calls,offset/RATE,stats['wall_seconds'])
+    return operations, stats
 
 
 def write_wav(path, data):
@@ -292,8 +410,10 @@ def transform(command, data, reference, work, name):
     return processed
 
 
-def pipeline(source, dest, supplied=None):
+def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
     """Normalize, diarize, classify intervals, extract references and render tracks."""
+    pipeline_begin = time.perf_counter()
+    if separation not in ('split','merge'): raise ValueError('Invalid separation mode')
     work = dest/'work'; work.mkdir(); (dest/'references').mkdir(); (dest/'introductions').mkdir()
     audio = read_audio(source,work/'source.f32'); length = len(audio); duration = length/RATE
     probability_path = dest/'probabilities.npz'
@@ -328,7 +448,10 @@ def pipeline(source, dest, supplied=None):
         others = np.max(np.delete(p,speaker,axis=1),axis=1) if p.shape[1]>1 else np.zeros(len(p))
         exclusive = activity & (others <= CLEAN_OTHER)
         clean = (p[:,speaker]>=CLEAN_TARGET) & (others<=CLEAN_OTHER)
-        exclusive_ranges = spans(exclusive,step,duration)
+        same_edges = same_speaker_edges(active,p[:,speaker],speaker,step,
+                                       SAME_SPEAKER_EDGE_THRESHOLD,SAME_SPEAKER_EDGE_MAX_MS)
+        copy_mask = exclusive | same_edges
+        exclusive_ranges = spans(copy_mask,step,duration)
         all_ranges = spans(activity,step,duration)
         overlap_core = activity & overlap
         core_ranges = spans(overlap_core,step,duration)
@@ -353,24 +476,22 @@ def pipeline(source, dest, supplied=None):
             track[start:end]=data
             operations.append({'start':a,'end':b,'method':'hush' if HUSH_COMMAND else 'original'})
         unresolved=[]
-        for n,(a,b) in enumerate(separation_ranges):
-            if len(reference)<MIN_REFERENCE_SECONDS*RATE:
-                unresolved.append({'start':a,'end':b,'reason':'insufficient_clean_reference'}); continue
-            lo,hi=indices(max(0,a-CONTEXT_SECONDS),min(duration,b+CONTEXT_SECONDS),length)
-            data=transform(SEPARATE_COMMAND,audio[lo:hi],refpath,work,f'{name}-overlap-{n}')
-            start,end=indices(a,b,length); excerpt=np.array(data[start-lo:end-lo])
-            fade=min(round(CROSSFADE_SECONDS*RATE),len(excerpt)//2)
-            weight=np.ones(len(excerpt),dtype=np.float32)
-            if fade: weight[:fade]=np.linspace(0,1,fade); weight[-fade:]=np.linspace(1,0,fade)
-            track[start:end]=track[start:end]*(1-weight)+excerpt*weight
-            operations.append({'start':a,'end':b,'method':'separated','context':[lo/RATE,hi/RATE]})
+        separation_stats={'mode':separation,'calls':0,'input_seconds':0.0,'wall_seconds':0.0,'transform_wall_seconds':0.0,'segments':[]}
+        if len(reference)<MIN_REFERENCE_SECONDS*RATE:
+            unresolved=[{'start':a,'end':b,'reason':'insufficient_clean_reference'} for a,b in separation_ranges]
+        else:
+            separated_operations,separation_stats=separate_ranges(
+                audio,track,separation_ranges,refpath,work,name,separation)
+            operations.extend(separated_operations)
         # Accepted margins contain separated audio too. Other uncertain activity
         # remains silent; rejected short overlaps never seed their own extension.
-        resolved = exclusive | (separation_mask if len(reference)>=MIN_REFERENCE_SECONDS*RATE else False)
+        resolved = copy_mask | (separation_mask if len(reference)>=MIN_REFERENCE_SECONDS*RATE else False)
         uncertain = spans(activity & ~resolved,step,duration)
         report={'speaker':sid,'file':name+'.wav','activity':all_ranges,'reference':provenance,
                 'reference_seconds':len(reference)/RATE,'overlaps':core_ranges,
                 'separation_ranges':separation_ranges,
+                'same_speaker_margins':spans(same_edges,step,duration),
+                'separation':separation_stats,
                 'unresolved':unresolved,'uncertain_silenced':uncertain,'operations':operations}
         write_wav(dest/(name+'.wav'),track)
         intro, intro_ranges=gather(track,spans(resolved,step,duration),IDENTIFY_SECONDS)
@@ -395,10 +516,15 @@ def pipeline(source, dest, supplied=None):
     write_json(dest/'overlaps.json',overlap_intervals)
     settings={k:v for k,v in globals().items() if k.isupper() and isinstance(v,(str,int,float,bool,list))}
     write_json(dest/'processing.json',{'source':str(source),'duration':duration,'sample_rate':RATE,
-               'sample_count':length,'frame_step':step,'parameters':settings,'speakers':reports})
+               'sample_count':length,'frame_step':step,'parameters':settings,'separation_mode':separation,
+               'total_wall_seconds':time.perf_counter()-pipeline_begin,
+               'separation_wall_seconds':sum(r['separation']['wall_seconds'] for r in reports),
+               'separation_calls':sum(r['separation']['calls'] for r in reports),'speakers':reports})
     lines=['DIARIZZAZIONE SPERIMENTALE',f'Originale: {source.name}',f'Durata: {duration:.3f} secondi.',
            'Audio mono PCM16 a 16000 Hz, con durata e posizione temporale comuni.',
            'Tratti esclusivi copiati dall’originale; sovrapposizioni isolate con campione vocale.',
+           'Bordi interni estesi tra turni dello stesso speaker senza turni intermedi di altri.',
+           f'Modalità separazione: {separation}. Tempi e mappa dei segmenti in processing.json.',
            'I tratti incerti o non separabili sono silenziati e descritti in processing.json.',
            'Le soglie sono sperimentali: verificare ascoltando anche l’originale.',
            '', 'TRASCRIZIONE: usare WhisperX o un altro ASR con VAD abilitato.',
@@ -418,6 +544,8 @@ def main():
     parser.add_argument('audio',type=Path); parser.add_argument('destination',type=Path)
     parser.add_argument('-f','--force',action='store_true',help='Replace an existing output directory after success')
     parser.add_argument('--probabilities',type=Path,help='Reuse a probabilities.npz from the same audio')
+    parser.add_argument('--separation',choices=('split','merge'),default=SEPARATION_MODE,
+                        help='merge: one separator call per speaker (default); split: one per interval')
     args=parser.parse_args(); source=args.audio.expanduser().resolve()
     dest=args.destination.expanduser().absolute()
     if not source.is_file(): parser.error('Input audio not found')
@@ -433,12 +561,16 @@ def main():
         parser.error('OVERLAP_EDGE_THRESHOLD must be between 0 and ACTIVE')
     if not np.isfinite(OVERLAP_EDGE_MAX_MS) or OVERLAP_EDGE_MAX_MS<0:
         parser.error('OVERLAP_EDGE_MAX_MS must be finite and nonnegative')
+    if not np.isfinite(SAME_SPEAKER_EDGE_THRESHOLD) or not 0<=SAME_SPEAKER_EDGE_THRESHOLD<=ACTIVE:
+        parser.error('SAME_SPEAKER_EDGE_THRESHOLD must be between 0 and ACTIVE')
+    if not np.isfinite(SAME_SPEAKER_EDGE_MAX_MS) or SAME_SPEAKER_EDGE_MAX_MS<0:
+        parser.error('SAME_SPEAKER_EDGE_MAX_MS must be finite and nonnegative')
     dest.parent.mkdir(parents=True,exist_ok=True)
     stage=Path(tempfile.mkdtemp(prefix=dest.name+'.in-progress-',dir=dest.parent))
     logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s',
                         handlers=[logging.StreamHandler(),logging.FileHandler(stage/'pipeline.log')])
     try:
-        pipeline(source,stage,args.probabilities)
+        pipeline(source,stage,args.probabilities,args.separation)
         if dest.exists():
             backup=Path(tempfile.mkdtemp(prefix=dest.name+'.old-',dir=dest.parent)); backup.rmdir()
             dest.rename(backup)
@@ -455,5 +587,6 @@ def main():
 
 if __name__=='__main__':
     sys.exit(main())
+
 
 

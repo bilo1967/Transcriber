@@ -158,6 +158,76 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(grown.all())
         self.assertFalse(d.extend_overlap_edges(np.zeros(16,bool),np.ones(16),.01,.3,150).any())
 
+    def test_same_speaker_margins_are_copied_and_reported(self):
+        p=np.zeros((800,2),dtype=np.float32)
+        p[:200,0]=.95;p[400:600,0]=.95
+        p[200:400,0]=.3;p[200:400,1]=.4  # Other is not ACTIVE, despite > CLEAN_OTHER.
+        np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
+        out=self.pipeline();track=self.read(out/'speaker_01.wav')
+        self.assertAlmostEqual(track[round(2.05*d.RATE)],.4,places=3)
+        self.assertAlmostEqual(track[round(3.95*d.RATE)],.4,places=3)
+        self.assertEqual(track[round(3.*d.RATE)],0)
+        report=json.loads((out/'processing.json').read_text())
+        np.testing.assert_allclose(report['speakers'][0]['same_speaker_margins'],[[2.,2.17],[3.83,4.]])
+        self.assertEqual(report['separation_calls'],0)
+
+    def test_same_speaker_edges_long_pause_barriers_and_other_turns(self):
+        active=np.zeros((100,2),bool); active[10:20,0]=True; active[80:90,0]=True
+        probabilities=np.full(100,.2)
+        edges=d.same_speaker_edges(active,probabilities,0,.01,.15,175)
+        expected=np.r_[np.arange(20,37),np.arange(63,80)]
+        np.testing.assert_array_equal(np.flatnonzero(edges),expected)
+        self.assertFalse(edges[50])  # Long pause retains a silent center.
+        self.assertFalse(edges[:10].any());self.assertFalse(edges[90:].any())
+        probabilities[22]=.1;probabilities[77]=.1
+        edges=d.same_speaker_edges(active,probabilities,0,.01,.15,175)
+        np.testing.assert_array_equal(np.flatnonzero(edges),[20,21,78,79])
+        active[50,1]=True  # Even a distant other-speaker turn blocks this rule.
+        self.assertFalse(d.same_speaker_edges(active,probabilities,0,.01,.15,175).any())
+        self.assertFalse(d.same_speaker_edges(active,probabilities,0,.01,.15,0).any())
+
+    def test_same_speaker_edges_meet_and_no_probability_threshold_for_others(self):
+        active=np.zeros((30,2),bool);active[:10,0]=True;active[20:,0]=True
+        # No other ACTIVE frames; the helper does not impose CLEAN_OTHER.
+        edges=d.same_speaker_edges(active,np.full(30,.2),0,.01,.15,100)
+        self.assertTrue(edges[10:20].all())
+        self.assertFalse(edges[:10].any());self.assertFalse(edges[20:].any())
+
+    def test_merge_and_split_mapping_with_clipped_and_duplicate_contexts(self):
+        from unittest.mock import patch
+        audio=np.arange(1000,dtype=np.float32)/10000
+        ranges=[(0.,.01),(.02,.03),(.05,1000/d.RATE)]
+        tracks=[]
+        for mode,expected_calls in [('split',3),('merge',1)]:
+            track=np.zeros(1000,dtype=np.float32)
+            with patch.object(d,'CROSSFADE_SECONDS',0), patch.object(d,'transform',side_effect=lambda cmd,data,*args:np.array(data)) as fake:
+                operations,stats=d.separate_ranges(audio,track,ranges,'ref',self.root,'speaker-'+mode,mode)
+            self.assertEqual(fake.call_count,expected_calls)
+            self.assertEqual(stats['calls'],expected_calls)
+            self.assertEqual(len(stats['segments']),3)
+            for plan in stats['segments']:
+                a,b=plan['source_samples'];x,y=plan['output_extract_samples']
+                self.assertEqual(b-a,y-x)
+                np.testing.assert_array_equal(track[a:b],audio[a:b])
+            tracks.append(track)
+        np.testing.assert_array_equal(*tracks)
+        self.assertEqual(tracks[0][round(.015*d.RATE)],0)
+
+    def test_two_overlaps_pipeline_calls_and_original_alignment(self):
+        with np.load(self.prob) as archive:p=archive['probabilities'].copy()
+        p[450:480,0]=.95
+        np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
+        tracks=[]
+        for mode,count in [('split',2),('merge',1)]:
+            out=self.root/mode;out.mkdir();d.pipeline(self.audio,out,self.prob,mode)
+            report=json.loads((out/'processing.json').read_text())
+            self.assertEqual(report['separation_mode'],mode)
+            self.assertEqual(report['separation_calls'],2*count)
+            self.assertGreaterEqual(report['separation_wall_seconds'],0)
+            self.assertEqual(report['speakers'][0]['separation']['calls'],count)
+            tracks.append(self.read(out/'speaker_01.wav'))
+        np.testing.assert_array_equal(*tracks)  # Controlled stateless separator only.
+
     @unittest.skipUnless(shutil.which('cc'),'C compiler needed for native ABI transport test')
     def test_native_stream_retains_compacted_frames(self):
         # Simulate a 20-second retention horizon, revised tail and 8 speakers.
@@ -192,4 +262,5 @@ int nemo_speech_diar_frame_probs(void*s,float*out,size_t cap){int64_t start=nemo
 
 
 if __name__=='__main__': unittest.main()
+
 

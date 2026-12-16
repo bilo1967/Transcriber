@@ -133,8 +133,81 @@ speaker che si toccano o sovrappongono dopo l'estensione vengono uniti.
 
 VoxLock elabora i margini insieme al segmento; l'audio separato viene reinserito
 nelle posizioni originali, conservando il fade sui bordi estesi.
-Ogni intervallo risultante usa ancora una chiamata separata a VoxLock.
+Il numero di chiamate dipende dalla modalità `--separation` descritta sotto.
 I criteri per selezionare i campioni vocali restano quelli indicati sopra.
+
+### Bordi interni tra turni dello stesso speaker
+
+La nuova regola riguarda la fine di un turno e l'inizio del successivo dello
+stesso speaker, soltanto se nella pausa non esiste alcun frame attivo di un
+altro speaker secondo `ACTIVE`. Non introduce una soglia aggiuntiva sulle
+probabilità degli altri speaker e non impone una durata massima della pausa.
+
+| Parametro | Default | Aumentandolo | Diminuendolo |
+| --- | --- | --- | --- |
+| `SAME_SPEAKER_EDGE_THRESHOLD` | `0.15`: probabilità minima del target nei frame aggiunti | Margini più selettivi, che possono fermarsi prima | Recupera anche code deboli, ma può conservare più rumore/musica |
+| `SAME_SPEAKER_EDGE_MAX_MS` | `175 ms per bordo interno`: fino a 175 ms dopo il primo turno e prima del successivo | Permette margini più lunghi, finché la soglia regge | Margini più corti; zero disattiva la regola |
+
+Con passo di 10 ms il limite di 175 ms consente 170 ms effettivi per lato.
+Si arresta al primo frame del target sotto soglia, senza saltare buchi. Se i
+margini si incontrano il tratto è continuo, altrimenti resta silenzio al centro.
+Non estende l'inizio del primo turno né la fine dell'ultimo turno del file.
+L'audio aggiunto viene copiato dall'originale oppure passato a Hush se abilitato;
+la selezione dei campioni vocali resta invariata. Le regioni separate con
+VoxLock hanno precedenza nel reinserimento. Gli intervalli aggiunti sono
+registrati per speaker in `same_speaker_margins` in `processing.json`.
+
+### Una chiamata VoxLock per speaker oppure per intervallo
+
+`--separation merge|split` sceglie la strategia. Il default è `merge`, definito
+anche da `SEPARATION_MODE` in cima allo script.
+
+- `merge`: concatena in ordine cronologico tutte le clip di overlap dello
+  speaker, ciascuna con il proprio contesto, e chiama VoxLock una sola volta.
+  Non inserisce le lunghe pause dell'originale. I contesti comuni a due clip
+  restano duplicati, per conservare gli stessi input locali della modalità split.
+- `split`: chiama VoxLock una volta per ogni intervallo esteso, come prima.
+
+Entrambe le modalità scartano il contesto dopo la separazione, reinseriscono
+soltanto i segmenti previsti nelle posizioni originali e applicano lo stesso
+fade. La concatenazione usa un file temporaneo, evitando di tenere tutto in RAM.
+Per ogni speaker con overlap separabili, `processing.json` contiene:
+
+- `separation.mode`, `calls`, `input_seconds`, `wall_seconds`;
+- `separation.segments`: mappa in campioni, con `source_samples` (intervallo
+  originale da conservare), `context_samples` (clip originale fornita al modello),
+  `joined_samples` (posizione nella concatenazione usata da merge) e
+  `output_extract_samples` (porzione da prelevare dall'output del separatore).
+
+Tutti gli intervalli in campioni sono `[inizio, fine)`, a 16000 Hz. In split,
+`output_extract_samples` è relativo al singolo output; in merge è relativo
+all'output concatenato. `joined_samples` descrive la concatenazione teorica
+anche in split, per facilitare il confronto. Zero chiamate se non ci sono
+overlap o manca un campione vocale sufficiente.
+
+`wall_seconds` misura l'intera fase per speaker: preparazione della mappa,
+concatenazione eventuale, conversioni, processo del separatore e reinserimento.
+`transform_wall_seconds` isola la somma delle chiamate a `transform`, incluse
+preparazione/conversione della clip, avvio del separatore e lettura dell'output.
+Sono tempi trascorsi reali, non tempi di sola inferenza CUDA.
+Al livello principale del JSON sono presenti `separation_mode`,
+`separation_calls`, `separation_wall_seconds` (somma per speaker) e
+`total_wall_seconds` (pipeline fino alla scrittura del report, inclusa l'ASR
+identificativa). I tempi per speaker vengono riportati anche nel log CLI.
+
+Per confrontare riutilizzando le stesse probabilità e lo stesso audio:
+
+```bash
+python3 experiments/diarization/diarize.py --separation merge audio.mp3 prova-merge
+python3 experiments/diarization/diarize.py --separation split \
+  --probabilities prova-merge/probabilities.npz audio.mp3 prova-split
+```
+
+Confrontare `separation_wall_seconds` e il numero di chiamate, poi ascoltare
+le tracce: VoxLock può lavorare diversamente su clip isolate o concatenate,
+quindi l'equivalenza del risultato acustico non è presunta. Per misurare anche
+il totale della pipeline a parità di condizioni, riusare le probabilità in
+entrambe le prove e mantenere identiche le impostazioni ASR e Hush.
 
 Ogni traccia WAV ha esattamente il numero di campioni della conversione
 iniziale. L'output del separatore deve avere uguale lunghezza: non vengono
@@ -192,5 +265,6 @@ python3 -m unittest discover -s experiments/diarization -p 'test_*.py' -v
 I test usano probabilità e separatori controllati, con conversione ffmpeg reale.
 Non misurano qualità di Nemotron/VoxLock né disponibilità CUDA: queste prove
 richiedono la workstation e i modelli installati.
+
 
 
