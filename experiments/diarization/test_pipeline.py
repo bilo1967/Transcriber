@@ -12,16 +12,21 @@ import numpy as np
 import diarize as d
 from nemo_probabilities import extract
 
+# Read the same defaults as the CLI, independently of local Python overrides.
+DEFAULTS = json.loads(Path(d.__file__).with_name('defaults.json').read_text(encoding='utf-8'))
+
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        self.original = {name:getattr(d,name) for name in
-                         ('SEPARATE_COMMAND','IDENTIFY_SPEAKERS','HUSH_COMMAND','MIN_REFERENCE_SECONDS','NEMO',
-                          'OVERLAP_EDGE_THRESHOLD','OVERLAP_EDGE_MAX_MS')}
+        names = set(DEFAULTS) | {'SEPARATE_COMMAND','HUSH_COMMAND','NEMO'}
+        self.original = {name:getattr(d,name) for name in names}
+        for name,value in DEFAULTS.items(): setattr(d,name,value)
         d.IDENTIFY_SPEAKERS=False; d.HUSH_COMMAND=[]
-        d.OVERLAP_EDGE_THRESHOLD=.30; d.OVERLAP_EDGE_MAX_MS=150
+        self.speech = (d.CLEAN_TARGET+1)/2
+        self.uncertain_other = (d.CLEAN_OTHER+d.ACTIVE)/2
+        self.margin_probability = (d.OVERLAP_EDGE_THRESHOLD+d.ACTIVE)/2
         # A controlled separator attenuates the mixture; it is not a quality test.
         separator=self.root/'separator.py'
         separator.write_text('import sys,subprocess\nsubprocess.run(["ffmpeg","-nostdin","-loglevel","error","-y","-i",sys.argv[1],"-af","volume=0.25",sys.argv[2]],check=True)\n')
@@ -30,10 +35,10 @@ class PipelineTests(unittest.TestCase):
         self.samples=np.full(8*d.RATE,.4,dtype=np.float32)
         d.write_wav(self.audio,self.samples)
         p=np.zeros((800,2),dtype=np.float32)
-        p[:300,0]=.95; p[400:700,1]=.95
-        p[200:250,1]=.95          # 0.5-second overlap.
-        p[500:510,0]=.95          # 0.1-second overlap, rejected.
-        p[700:720,0]=.7; p[700:720,1]=.4  # Uncertain, not clean.
+        p[:300,0]=self.speech; p[400:700,1]=self.speech
+        p[200:250,1]=self.speech          # 0.5-second overlap.
+        p[500:510,0]=self.speech          # 0.1-second overlap, rejected.
+        p[700:720,0]=self.speech; p[700:720,1]=self.uncertain_other
         self.prob=self.root/'input.npz'
         np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
 
@@ -56,7 +61,7 @@ class PipelineTests(unittest.TestCase):
         out=self.pipeline()
         a=self.read(out/'speaker_01.wav'); b=self.read(out/'speaker_02.wav')
         self.assertEqual(len(a),len(self.samples)); self.assertEqual(len(b),len(a))
-        self.assertAlmostEqual(a[1000],.4,places=3)
+        self.assertAlmostEqual(a[1000],.1,places=3)  # Whole A turn, including pre-overlap speech.
         self.assertAlmostEqual(a[round(2.2*d.RATE)],.1,places=3)
         self.assertEqual(a[round(5.05*d.RATE)],0)  # Rejected short overlap.
         self.assertEqual(a[round(7.1*d.RATE)],0)   # Uncertain speaker attribution.
@@ -65,6 +70,8 @@ class PipelineTests(unittest.TestCase):
         report=json.loads((out/'processing.json').read_text())
         self.assertEqual(report['sample_count'],len(a))
         self.assertTrue(report['speakers'][0]['uncertain_silenced'])
+        self.assertEqual(report['speakers'][0]['overlaps'],[[0.,3.]])
+        self.assertEqual(report['speakers'][0]['simultaneous_activity'],[[2.,2.5]])
         self.assertTrue((out/'README.txt').is_file()); self.assertFalse((out/'work').exists())
         self.assertLessEqual(report['speakers'][0]['reference_seconds'],d.REFERENCE_SECONDS)
 
@@ -76,9 +83,9 @@ class PipelineTests(unittest.TestCase):
 
     def test_extended_margins_are_separated_and_keep_original_timing(self):
         with np.load(self.prob) as archive: p=archive['probabilities'].copy()
-        p[195:200,1]=.4; p[250:255,1]=.4  # Low-confidence margins, not active cores.
-        p[194,1]=.29; p[255,1]=.29        # Stop rather than jump over a low frame.
-        p[193,1]=.4; p[256,1]=.4
+        p[195:200,1]=self.margin_probability; p[250:255,1]=self.margin_probability
+        p[194,1]=d.OVERLAP_EDGE_THRESHOLD/2; p[255,1]=d.OVERLAP_EDGE_THRESHOLD/2
+        p[193,1]=self.margin_probability; p[256,1]=self.margin_probability
         np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
         out=self.pipeline(); track=self.read(out/'speaker_02.wav')
         report=json.loads((out/'processing.json').read_text())
@@ -96,7 +103,7 @@ class PipelineTests(unittest.TestCase):
         self.assertLess(track[round(1.95*d.RATE)],track[round(1.97*d.RATE)])
         np.testing.assert_allclose(speaker['introduction_source'][0],[1.95,2.55])
         self.assertEqual(json.loads((out/'overlaps.json').read_text()),[{'start':2.,'end':2.5}])
-        self.assertEqual(report['parameters']['OVERLAP_EDGE_MAX_MS'],150)
+        self.assertEqual(report['parameters']['OVERLAP_EDGE_MAX_MS'],DEFAULTS['OVERLAP_EDGE_MAX_MS'])
 
     def test_wrong_separator_length_fails(self):
         d.SEPARATE_COMMAND=['ffmpeg','-nostdin','-loglevel','error','-y','-i','{input}','-t','0.1','{output}']
@@ -133,6 +140,60 @@ class PipelineTests(unittest.TestCase):
     def test_consecutive_frames_only(self):
         self.assertEqual(d.spans(np.array([1,1,0,1],bool),.1,1),[(0.,.2),(.30000000000000004,.4)])
 
+    def test_overlap_selects_whole_turns_in_all_three_arrangements(self):
+        cases=[('B starts first',(1,11),(0,2)),
+               ('A contains B',(0,10),(4,6)),
+               ('B finishes last',(0,10),(9,11))]
+        for label,a,b in cases:
+            with self.subTest(case=label):
+                activity=np.zeros((1200,2),bool)
+                activity[a[0]*100:a[1]*100,0]=True
+                activity[b[0]*100:b[1]*100,1]=True
+                simultaneous=activity.all(axis=1)
+                for speaker,expected in enumerate((a,b)):
+                    selected=d.turns_with_overlap(activity[:,speaker],simultaneous)
+                    self.assertEqual(d.spans(selected,.01,12),[expected])
+
+    def test_repeated_interruptions_select_long_turn_once_and_respect_pauses(self):
+        activity=np.zeros((1600,2),bool)
+        activity[:1000,0]=True; activity[1200:1400,0]=True
+        activity[200:400,1]=True; activity[600:800,1]=True
+        simultaneous=activity.all(axis=1)
+        self.assertEqual(d.spans(d.turns_with_overlap(activity[:,0],simultaneous),.01,16),[(0.,10.)])
+        self.assertEqual(d.spans(d.turns_with_overlap(activity[:,1],simultaneous),.01,16),[(2.,4.),(6.,8.)])
+        # A touching boundary alone and a rejected overlap do not select a turn.
+        self.assertFalse(d.turns_with_overlap(activity[:,0],np.zeros(1600,bool)).any())
+        self.assertFalse(d.turns_with_overlap(~activity[:,0],activity[:,0]).any())
+
+    def test_interruption_then_restart_keeps_whole_turns_and_separate_restart(self):
+        p=np.zeros((800,2),dtype=np.float32)
+        p[:300,0]=self.speech; p[600:750,0]=self.speech
+        p[200:500,1]=self.speech
+        p[300:305,0]=self.margin_probability
+        p[195:200,1]=self.margin_probability; p[500:505,1]=self.margin_probability
+        np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
+        for mode in ('merge','split'):
+            with self.subTest(mode=mode):
+                out=self.root/mode; out.mkdir(); d.pipeline(self.audio,out,self.prob,mode)
+                a=self.read(out/'speaker_01.wav'); b=self.read(out/'speaker_02.wav')
+                report=json.loads((out/'processing.json').read_text())
+                sa,sb=report['speakers']
+                self.assertEqual(sa['overlaps'],[[0.,3.]])
+                self.assertEqual(sb['overlaps'],[[2.,5.]])
+                self.assertEqual(sa['activity'],[[0.,3.],[6.,7.5]])
+                self.assertEqual(sa['simultaneous_activity'],[[2.,3.]])
+                np.testing.assert_allclose(sa['separation_ranges'],[[0.,3.05]])
+                np.testing.assert_allclose(sb['separation_ranges'],[[1.95,5.05]])
+                self.assertEqual(report['separation_calls'],2)
+                self.assertEqual(sa['separation']['segments'][0]['source_samples'],[0,48800])
+                self.assertEqual(sb['separation']['segments'][0]['source_samples'],[31200,80800])
+                self.assertEqual(len(a),len(self.samples)); self.assertEqual(len(b),len(a))
+                for t in (1.,2.2,3.02): self.assertAlmostEqual(a[round(t*d.RATE)],.1,places=3)
+                self.assertAlmostEqual(a[round(6.2*d.RATE)],.4,places=3)  # Restart stays original.
+                self.assertEqual(a[round(4.*d.RATE)],0)
+                for t in (1.98,2.2,4.5,5.02): self.assertAlmostEqual(b[round(t*d.RATE)],.1,places=3)
+                self.assertEqual(b[round(5.1*d.RATE)],0)
+
     def test_edge_growth_budget_barriers_and_disabled_extension(self):
         core=np.zeros(12,dtype=bool); core[4:7]=True
         probabilities=np.full(12,.4)
@@ -160,15 +221,17 @@ class PipelineTests(unittest.TestCase):
 
     def test_same_speaker_margins_are_copied_and_reported(self):
         p=np.zeros((800,2),dtype=np.float32)
-        p[:200,0]=.95;p[400:600,0]=.95
-        p[200:400,0]=.3;p[200:400,1]=.4  # Other is not ACTIVE, despite > CLEAN_OTHER.
+        p[:200,0]=self.speech;p[400:600,0]=self.speech
+        p[200:400,0]=(d.SAME_SPEAKER_EDGE_THRESHOLD+d.ACTIVE)/2
+        p[200:400,1]=self.uncertain_other  # Other is not ACTIVE, despite > CLEAN_OTHER.
         np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
         out=self.pipeline();track=self.read(out/'speaker_01.wav')
         self.assertAlmostEqual(track[round(2.05*d.RATE)],.4,places=3)
         self.assertAlmostEqual(track[round(3.95*d.RATE)],.4,places=3)
         self.assertEqual(track[round(3.*d.RATE)],0)
         report=json.loads((out/'processing.json').read_text())
-        np.testing.assert_allclose(report['speakers'][0]['same_speaker_margins'],[[2.,2.17],[3.83,4.]])
+        margin=np.floor(d.SAME_SPEAKER_EDGE_MAX_MS/10+1e-9)*.01
+        np.testing.assert_allclose(report['speakers'][0]['same_speaker_margins'],[[2.,2.+margin],[4.-margin,4.]])
         self.assertEqual(report['separation_calls'],0)
 
     def test_same_speaker_edges_long_pause_barriers_and_other_turns(self):
@@ -215,7 +278,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_two_overlaps_pipeline_calls_and_original_alignment(self):
         with np.load(self.prob) as archive:p=archive['probabilities'].copy()
-        p[450:480,0]=.95
+        p[450:480,0]=self.speech
         np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
         tracks=[]
         for mode,count in [('split',2),('merge',1)]:
@@ -262,5 +325,6 @@ int nemo_speech_diar_frame_probs(void*s,float*out,size_t cap){int64_t start=nemo
 
 
 if __name__=='__main__': unittest.main()
+
 
 

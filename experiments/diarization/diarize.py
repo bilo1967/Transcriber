@@ -2,6 +2,11 @@
 """Experimental standalone diarization and reference-guided speaker extraction."""
 # ---------------- Parametri da modificare sulla workstation ----------------
 from pathlib import Path
+import json
+
+# Valori condivisi con i test. Modificare defaults.json per le prove;
+# percorsi, dispositivi e comandi locali restano configurati qui sotto.
+DEFAULTS = json.loads(Path(__file__).with_name('defaults.json').read_text(encoding='utf-8'))
 
 # Eseguibile NeMo: usato per scaricare i pesi e per la frase identificativa.
 NEMO = str(Path.home() / 'nemo-speech/bin/nemo-speech')
@@ -37,24 +42,24 @@ GPU = 0
 # overlap. Aumentare: attività più selettiva e possibili perdite di parlato.
 # Diminuire: più attività/overlap rilevati, anche falsi positivi.
 # Vale anche per i tratti esclusivi copiabili; non è la soglia dei campioni.
-ACTIVE = 0.333
+ACTIVE = DEFAULTS['ACTIVE']
 
-# Durata MINIMA, in SECONDI, di una sovrapposizione di voci perché un segmento
-# venga considerato una sovrapposizione. Aumentando il valore, diminuiscono i
-# segmenti che vengono trattati come sovrapposizione vocale. Diminuendolo 
+# Durata MINIMA, in SECONDI, della presenza simultanea di almeno due speaker.
+# Ogni turno continuo che partecipa a un evento accettato viene separato INTERO.
+# Aumentando il valore diminuiscono i turni destinati al separatore. Diminuendolo 
 # si rende l'applicazione più sensibile a sovrapposizioni brevi, col rischio
 # di falsi allarmi.
-MIN_OVERLAP_SECONDS = 0.20
+MIN_OVERLAP_SECONDS = DEFAULTS['MIN_OVERLAP_SECONDS']
 
-# Intorno a un segmento di sovrapposizione, prevediamo delle code, in modo che
+# Intorno al turno INTERO coinvolto in una sovrapposizione aggiungiamo code perché
 # la voce non risulti troncata all'inizio o alla fine. OVERLAP_EDGE_MAX_MS = 175
 # e OVERLAP_EDGE_THRESHOLD = 0.15 significano che, prima e dopo il segmento, vengono
 # aggiunti i frame in cui lo speaker target ha oltre il 15% di probabilità di essere
 # presente (soglia) e fino a un massimo di 175ms per lato
 # Impostando OVERLAP_EDGE_THRESHOLD = 0 si selezionano OVERLAP_EDGE_MAX_MS di frame
 # a prescindere dalla soglia. Con OVERLAP_EDGE_MAX_MS=0 non vengono aggiunte code.
-OVERLAP_EDGE_MAX_MS = 175
-OVERLAP_EDGE_THRESHOLD = 0.15
+OVERLAP_EDGE_MAX_MS = DEFAULTS['OVERLAP_EDGE_MAX_MS']
+OVERLAP_EDGE_THRESHOLD = DEFAULTS['OVERLAP_EDGE_THRESHOLD']
 
 # Bordi INTERNI tra due turni dello STESSO speaker, senza turni di altri
 # speaker nella pausa. Non riguarda i bordi esterni della registrazione e non
@@ -63,7 +68,7 @@ OVERLAP_EDGE_THRESHOLD = 0.15
 # Diminuire: recupera code più deboli, ma anche più rumore/musica dell'originale.
 # Aumentare: si ferma prima. Stop al primo frame sotto soglia, senza saltare buchi.
 # Nessuna ulteriore soglia sugli altri: vale l'assenza di turni intermedi (ACTIVE).
-SAME_SPEAKER_EDGE_THRESHOLD = 0.15
+SAME_SPEAKER_EDGE_THRESHOLD = DEFAULTS['SAME_SPEAKER_EDGE_THRESHOLD']
 
 # MILLISECONDI massimi per ciascun bordo interno: fine del primo turno e
 # inizio del successivo. 175 permette fino a 175 ms da CIASCUN lato della pausa.
@@ -73,15 +78,16 @@ SAME_SPEAKER_EDGE_THRESHOLD = 0.15
 # Se i margini si incontrano il tratto è continuo; altrimenti resta silenzio
 # al centro. Questi margini sono COPIATI (o trattati con Hush se configurato),
 # non isolati con VoxLock. Non modificano i campioni vocali né i turni RTTM.
-SAME_SPEAKER_EDGE_MAX_MS = 175
+SAME_SPEAKER_EDGE_MAX_MS = DEFAULTS['SAME_SPEAKER_EDGE_MAX_MS']
 
 # I parametri CLEAN_XXXX servono per selezionare campioni vocali puliti di ciascuno 
 # speaker (target) per la separazione vocale. Valori CLEAN_TARGET=0.90 e CLEAN_OTHER=0.1
 # indicano di selezionare campioni attribuibili allo speaker target con oltre il 90% di 
 # probabilità e dove per ciascuno degli altri la probabilità è sotto al 10%.
-# CLEAN_TARGET dev'essere inferiore ad ACTIVE
-CLEAN_TARGET = 0.90
-CLEAN_OTHER = 0.10
+# CLEAN_TARGET deve essere almeno pari ad ACTIVE. CLEAN_OTHER serve anche a
+# evitare di copiare altre voci nei tratti presi direttamente dall'originale.
+CLEAN_TARGET = DEFAULTS['CLEAN_TARGET']
+CLEAN_OTHER = DEFAULTS['CLEAN_OTHER']
 
 # Modalità predefinita, modificabile dalla CLI con --separation split|merge.
 # merge: concatena le clip con il loro contesto e chiama VoxLock una volta per
@@ -89,34 +95,34 @@ CLEAN_OTHER = 0.10
 # split: chiama VoxLock separatamente per ciascun intervallo con contesto.
 # I tagli della concatenazione cambiano il contesto/stato del modello: tempi
 # e qualità vanno confrontati, non si presume che gli output siano identici.
-SEPARATION_MODE = 'merge'
+SEPARATION_MODE = DEFAULTS['SEPARATION_MODE']
 
 # Durata desiderata del CAMPIONE VOCALE, in SECONDI, non del turno da separare.
 # Prende prima il tratto pulito più lungo, poi altri, fino a questo totale.
 # Aumentare: campione potenzialmente più lungo, se esistono tratti sufficienti.
 # Diminuire: campione più corto. Se il materiale è scarso, non inventa/padda audio.
-REFERENCE_SECONDS = 4.0
+REFERENCE_SECONDS = DEFAULTS['REFERENCE_SECONDS']
 
 # Durata MINIMA del CAMPIONE VOCALE, in SECONDI, per autorizzare la separazione.
 # Aumentare: più speaker senza campione sufficiente, quindi overlap irrisolti.
 # Diminuire: permette campioni più brevi, potenzialmente meno rappresentativi.
 # Sotto questo limite gli overlap non vengono isolati e restano segnalati.
 # Per una configurazione utile, non superare REFERENCE_SECONDS.
-MIN_REFERENCE_SECONDS = 1.0
+MIN_REFERENCE_SECONDS = DEFAULTS['MIN_REFERENCE_SECONDS']
 
 # SECONDI rimossi da CIASCUN BORDO di ogni tratto pulito candidato al campione.
 # 0.05 toglie 50 ms all'inizio e 50 ms alla fine; non riguarda le tracce finali.
 # Aumentare: campioni più lontani dai cambi turno, ma meno materiale disponibile;
 # i tratti lunghi al massimo due volte questo valore vengono esclusi.
 # Diminuire: più materiale, inclusi bordi meno sicuri. Zero non rifila i campioni.
-REFERENCE_TRIM_SECONDS = 0.05
+REFERENCE_TRIM_SECONDS = DEFAULTS['REFERENCE_TRIM_SECONDS']
 
 # SECONDI di audio originale forniti IN PIÙ al separatore su CIASCUN LATO
 # dell'intervallo già esteso con OVERLAP_EDGE_*. Questo contesto è poi SCARTATO.
 # Aumentare: più contesto per il modello e più lavoro; non allunga direttamente
 # il segmento reinserito nella traccia. Diminuire: meno contesto e lavoro.
 # Zero fornisce soltanto il segmento esteso. Limitato ai bordi della registrazione.
-CONTEXT_SECONDS = 0.50
+CONTEXT_SECONDS = DEFAULTS['CONTEXT_SECONDS']
 
 # Durata, in SECONDI PER LATO, della dissolvenza DENTRO il segmento reinserito,
 # ai suoi bordi già estesi. Non cambia durata o posizione temporale del segmento.
@@ -124,7 +130,7 @@ CONTEXT_SECONDS = 0.50
 # Diminuire: attenuazione più breve, con possibile raccordo più brusco.
 # Zero disattiva la dissolvenza; per clip corte è limitata a metà della clip.
 # Si miscela con la traccia già presente: se lì c'è silenzio, sfuma verso silenzio.
-CROSSFADE_SECONDS = 0.02
+CROSSFADE_SECONDS = DEFAULTS['CROSSFADE_SECONDS']
 
 # I parametri IDENTIFY_XXXX stabiliscono se fornire un contesto identificativo per
 # ciascuno speaker. Nemotron riconosce gli speaker nell'ordine in cui si presentano.
@@ -135,10 +141,10 @@ CROSSFADE_SECONDS = 0.02
 # alternativa possiamo usare 'nemotron-transcribe', più preciso ma lento
 # IDENTIFY_LANGUAGE = '' è il codice della lingua. La stringa vuota indica di usare il
 # default o l'identificazione automatica, se supportata dal modello.
-IDENTIFY_SPEAKERS = True            # True o False
-IDENTIFY_SECONDS = 5.0              # Numero di secondi
-IDENTIFY_MODEL = 'nemotron-asr'     # 'nemotron-asr' o 'nemotron-transcribe'
-IDENTIFY_LANGUAGE = ''              # '' = auto, 'it' = italiano, 'en' = inglese ...
+IDENTIFY_SPEAKERS = DEFAULTS['IDENTIFY_SPEAKERS']
+IDENTIFY_SECONDS = DEFAULTS['IDENTIFY_SECONDS']
+IDENTIFY_MODEL = DEFAULTS['IDENTIFY_MODEL']
+IDENTIFY_LANGUAGE = DEFAULTS['IDENTIFY_LANGUAGE']
 
 # Comando del separatore: un elemento per ogni argomento, senza shell.
 # {input} = clip con margini e contesto; {reference} = campione dello speaker;
@@ -161,7 +167,6 @@ SEPARATE_COMMAND = [
 HUSH_COMMAND = []
 # ----------------------------------------------------------------------
 import argparse
-import json
 import logging
 import os
 import shutil
@@ -206,6 +211,20 @@ def spans(mask, step, limit):
 
 def indices(a, b, length):
     return max(0, min(length, round(a*RATE))), max(0, min(length, round(b*RATE)))
+
+
+def turns_with_overlap(activity, accepted_overlap):
+    """Select entire original target turns that touch accepted simultaneous speech.
+
+    A turn is a contiguous run of ACTIVE frames. A second speaker starting or
+    stopping inside it never splits it. A target pause still ends the turn;
+    the next turn is classified independently. Margins are added afterwards.
+    """
+    selected = np.zeros(len(activity), dtype=bool)
+    changes = np.diff(np.r_[False, activity, False].astype(np.int8))
+    for start, end in zip(np.flatnonzero(changes == 1), np.flatnonzero(changes == -1)):
+        if accepted_overlap[start:end].any(): selected[start:end] = True
+    return selected
 
 
 def extend_overlap_edges(core, probabilities, step, threshold, max_ms):
@@ -432,7 +451,8 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
         copy_mask = exclusive | same_edges
         exclusive_ranges = spans(copy_mask,step,duration)
         all_ranges = spans(activity,step,duration)
-        overlap_core = activity & overlap
+        simultaneous_ranges = spans(activity & overlap,step,duration)
+        overlap_core = turns_with_overlap(activity, overlap)
         core_ranges = spans(overlap_core,step,duration)
         separation_mask = extend_overlap_edges(overlap_core, p[:,speaker], step,
                                               OVERLAP_EDGE_THRESHOLD, OVERLAP_EDGE_MAX_MS)
@@ -443,7 +463,7 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
         reference, provenance = gather(audio,candidates,REFERENCE_SECONDS)
         refpath = dest/'references'/(name+'.wav')
         if separation_ranges and len(reference): write_wav(refpath,reference)
-        LOG.info('%s: %d turns, %d overlaps -> %d extended ranges, reference %.2f s',
+        LOG.info('%s: %d turns, %d turns with overlap -> %d extended ranges, reference %.2f s',
                  name,len(all_ranges),len(core_ranges),len(separation_ranges),len(reference)/RATE)
         track = np.memmap(work/(name+'.f32'), dtype='<f4',mode='w+',shape=(length,)); track[:] = 0
         operations=[]
@@ -468,6 +488,7 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
         uncertain = spans(activity & ~resolved,step,duration)
         report={'speaker':sid,'file':name+'.wav','activity':all_ranges,'reference':provenance,
                 'reference_seconds':len(reference)/RATE,'overlaps':core_ranges,
+                'simultaneous_activity':simultaneous_ranges,
                 'separation_ranges':separation_ranges,
                 'same_speaker_margins':spans(same_edges,step,duration),
                 'separation':separation_stats,
@@ -501,7 +522,8 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
                'separation_calls':sum(r['separation']['calls'] for r in reports),'speakers':reports})
     lines=['DIARIZZAZIONE SPERIMENTALE',f'Originale: {source.name}',f'Durata: {duration:.3f} secondi.',
            'Audio mono PCM16 a 16000 Hz, con durata e posizione temporale comuni.',
-           'Tratti esclusivi copiati dall’originale; sovrapposizioni isolate con campione vocale.',
+           'Turni coinvolti in sovrapposizioni isolati per intero, con campione vocale e margini.',
+           'La ripresa dopo una pausa è un turno distinto; altri tratti puliti copiati dall’originale.',
            'Bordi interni estesi tra turni dello stesso speaker senza turni intermedi di altri.',
            f'Modalità separazione: {separation}. Tempi e mappa dei segmenti in processing.json.',
            'I tratti incerti o non separabili sono silenziati e descritti in processing.json.',
@@ -515,7 +537,7 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
         if r['uncertain_silenced']: lines.append('  Attenzione: alcuni intervalli di attività sono stati silenziati.')
     (dest/'README.txt').write_text('\n'.join(lines)+'\n')
     shutil.rmtree(work)
-    LOG.info('Complete: %d speakers, %d overlaps',len(reports),len(overlap_intervals))
+    LOG.info('Complete: %d speakers, %d simultaneous events',len(reports),len(overlap_intervals))
 
 
 def main():
@@ -566,6 +588,7 @@ def main():
 
 if __name__=='__main__':
     sys.exit(main())
+
 
 
 

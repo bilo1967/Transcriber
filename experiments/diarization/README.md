@@ -1,7 +1,9 @@
 # Diarizzazione sperimentale sulla workstation
 
-Script autonomi, indipendenti da worker e interfaccia. Parametri nella prima
-sezione di `diarize.py`; nessuno ZIP viene generato in questa fase.
+Script autonomi, indipendenti da worker e interfaccia. Soglie e durate in
+`defaults.json`, condiviso con i test; percorsi, dispositivi e comandi locali
+nella prima sezione di `diarize.py`. Nessuno ZIP viene generato in questa fase.
+Conservare `defaults.json` accanto allo script anche quando lo si copia sulla workstation.
 
 È disponibile anche la CLI C++ autonoma
 [`nemo-diarize`](../../worker/extra/nemo-diarize/README.md), con output JSON
@@ -32,7 +34,8 @@ Controllare in cima a `diarize.py`:
   -n NOME_ENV python` se necessario. I token `{input}`, `{reference}` e
   `{output}` sono sostituiti senza passare attraverso una shell.
 - `HUSH_COMMAND`: vuoto per impostazione iniziale; esempio nei commenti.
-- `LANGUAGE`: opzionalmente `it` per le brevi trascrizioni identificative.
+- `IDENTIFY_LANGUAGE` in `defaults.json`: opzionalmente `it` per le brevi
+  trascrizioni identificative.
 
 La sola CLI RTTM non contiene le probabilità necessarie alla pipeline.
 `nemo_probabilities.py` chiama la C ABI della libreria nativa tramite ctypes:
@@ -62,23 +65,52 @@ NeMo gira in un processo separato, liberando la GPU prima di VoxLock e ASR.
 
 ## Criteri iniziali
 
-- Attivo: probabilità almeno 0,60.
+- Attivo: probabilità almeno 0,333.
 - Sovrapposizione: almeno due speaker attivi in frame strettamente consecutivi,
   per almeno 0,20 secondi. Cambi nella combinazione di speaker non interrompono
-  l'evento globale; l'estrazione resta specifica per ciascuno speaker attivo.
-- Tratto esclusivo copiabile: target attivo, tutti gli altri al massimo 0,20.
-- Campione: target almeno 0,80, tutti gli altri al massimo 0,20; esclusi
+  l'evento globale. Ogni turno continuo che partecipa all'evento viene
+  selezionato per intero per quello speaker.
+- Tratto esclusivo copiabile: target attivo, tutti gli altri al massimo 0,10.
+- Campione: target almeno 0,90, tutti gli altri al massimo 0,10; esclusi
   0,05 secondi ai bordi. Tratti ordinati dal più lungo, aggregati fino a 4 secondi.
-- Estrazione sulle sovrapposizioni effettive, estese per speaker ai margini
+- Estrazione sui turni interi coinvolti in sovrapposizioni, estesi ai margini
   secondo i parametri descritti sotto. Minimo campione iniziale: 1 secondo.
 - Intervalli incerti, sovrapposizioni troppo brevi e sovrapposizioni senza
   campione sufficiente restano silenziosi e sono segnalati in `processing.json`,
   salvo i margini accettati ed elaborati dal separatore. Non sono copiati come
   tratti puliti.
 
+### Turni interi coinvolti in overlap
+
+Un turno è una sequenza continua di frame sopra `ACTIVE` per lo speaker.
+Se una sua parte coincide con una sovrapposizione globale accettata, tutto il
+turno viene destinato a VoxLock. L'inizio o la fine del parlato altrui non lo
+spezzano. Si aggiungono poi i margini `OVERLAP_EDGE_*` ai bordi del turno.
+
+Esempio, prima dei margini:
+
+| Speaker | Parlato | Trattamento |
+| --- | --- | --- |
+| A | 0–10 s | Intero turno separato, inclusa la parte precedente all'arrivo di B |
+| B | 8–12 s | Intero turno separato, inclusa la parte successiva alla fine di A |
+| A | 13–18 s | Nuovo turno, copiabile dall'originale se pulito e senza altri overlap |
+
+La simultaneità effettiva è soltanto 8–10 s. Un turno lungo interrotto da più
+interventi altrui viene selezionato una volta sola. La stessa regola vale se B
+comincia prima di A, finisce dopo A oppure è interamente contenuto nel turno di A.
+Una pausa del target termina invece il suo turno: una ripresa successiva viene
+classificata separatamente. La regola `SAME_SPEAKER_EDGE_*` resta dedicata ai
+bordi affacciati su una pausa senza turni intermedi di altri speaker.
+
+I campioni per VoxLock continuano a essere prelevati soltanto dalle parti pulite.
+Se il campione non basta, la separazione viene segnalata come irrisolta;
+restano utilizzabili i tratti già copiabili dall'originale.
+
 ### Estensione dei segmenti separati
 
-I parametri sono in cima a `diarize.py`:
+I valori seguenti sono definiti in `defaults.json` e letti da `diarize.py`.
+I commenti nello script spiegano a cosa servono; il JSON conserva i tuoi ultimi
+valori, compresi `ACTIVE=0.333`, `CLEAN_TARGET=0.90` e `CLEAN_OTHER=0.10`.
 
 Le probabilità sono comprese tra 0 e 1. Il **target** è lo speaker della
 traccia in costruzione; gli **altri** sono tutti gli speaker diversi dal target.
@@ -86,12 +118,12 @@ Ogni confronto si applica al singolo frame, non alla media dell'intero segmento.
 
 | Parametro | Valore iniziale e significato | Aumentandolo | Diminuendolo |
 | --- | --- | --- | --- |
-| `ACTIVE` | `0.60`: probabilità minima del target per considerarlo attivo; almeno due speaker attivi creano un candidato overlap | Attività più selettiva; può perdere parlato e overlap | Rileva più attività, anche falsi positivi |
-| `CLEAN_TARGET` | `0.80`: probabilità minima del target nei campioni vocali | Meno materiale candidato, più selettivo | Più materiale, potenzialmente meno affidabile |
-| `CLEAN_OTHER` | `0.20`: probabilità massima ammessa per ciascuno degli altri speaker nei campioni e nei tratti copiati | Accetta più tratti, con maggior rischio di altre voci | Richiede gli altri speaker più sicuramente assenti; meno tratti disponibili |
+| `ACTIVE` | `0.333`: probabilità minima del target per considerarlo attivo; almeno due speaker attivi creano un candidato overlap | Attività più selettiva; può perdere parlato e overlap | Rileva più attività, anche falsi positivi |
+| `CLEAN_TARGET` | `0.90`: probabilità minima del target nei campioni vocali | Meno materiale candidato, più selettivo | Più materiale, potenzialmente meno affidabile |
+| `CLEAN_OTHER` | `0.10`: evita altre voci nei campioni vocali e nei tratti copiati, limitando la probabilità di ciascun altro speaker | Accetta più tratti, con maggior rischio di altre voci | Richiede gli altri speaker più sicuramente assenti; meno tratti disponibili |
 | `MIN_OVERLAP_SECONDS` | `0.20 s`: durata minima dell'evento globale con almeno due speaker attivi, prima di estenderne i bordi | Scarta più overlap brevi | Conserva più overlap brevi, anche falsi allarmi |
 | `OVERLAP_EDGE_THRESHOLD` | `0.15`: probabilità minima del solo target nei frame aggiunti ai bordi | Margini più selettivi, che possono fermarsi prima | Recupera anche code deboli, con maggior rischio di rumore |
-| `OVERLAP_EDGE_MAX_MS` | `175 ms per lato`: tetto all'estensione prima e dopo ciascun intervallo originale dello speaker dentro l'overlap | Permette margini più lunghi se la soglia regge | Limita i margini; zero disattiva l'estensione |
+| `OVERLAP_EDGE_MAX_MS` | `175 ms per lato`: tetto all'estensione prima e dopo ciascun turno intero coinvolto in overlap | Permette margini più lunghi se la soglia regge | Limita i margini; zero disattiva l'estensione |
 | `REFERENCE_SECONDS` | `4 s`: totale desiderato del campione, concatenando i tratti puliti dal più lungo | Usa più materiale, se disponibile | Usa un campione più corto |
 | `MIN_REFERENCE_SECONDS` | `1 s`: durata minima del campione per autorizzare l'isolamento | Più speaker senza campione sufficiente e più overlap irrisolti | Accetta campioni più corti, meno rappresentativi |
 | `REFERENCE_TRIM_SECONDS` | `0.05 s per lato`: audio scartato ai bordi di ogni tratto candidato al campione | Evita maggiormente i cambi turno, riducendo il materiale | Conserva più materiale e bordi meno sicuri; zero non rifila |
@@ -118,7 +150,7 @@ esiste già audio copiato, lo miscela; se lì c'è silenzio, sfuma verso silenzi
 Per le clip corte, ogni fade è limitato a metà della clip.
 
 `IDENTIFY_SPEAKERS=False` salta le frasi identificative. `IDENTIFY_MODEL` e
-`LANGUAGE` riguardano solo quelle frasi. `DEVICE` sceglie il loro backend;
+`IDENTIFY_LANGUAGE` riguardano solo quelle frasi. `DEVICE` sceglie il loro backend;
 `GPU` è invece l'indice della GPU della diarizzazione nativa (0 prima GPU,
 1 seconda, -1 CPU). Il separatore usa i propri argomenti in `SEPARATE_COMMAND`.
 `HUSH_COMMAND=[]` disattiva il denoising dei tratti esclusivi.
@@ -231,10 +263,12 @@ va verificato ascoltando; per ora non si stima un offset automatico.
   possono quindi differire anche usando gli stessi pesi e lo stesso preset.
 - `overlaps.json`: eventi di sovrapposizione effettiva.
 - `processing.json`: parametri, campioni sorgente, operazioni e tratti incerti.
-  Per speaker, `overlaps` conserva gli intervalli originali, mentre
-  `separation_ranges` contiene quelli estesi e uniti richiesti al separatore;
+  Per speaker, `overlaps` elenca i turni interi coinvolti in overlap,
+  `simultaneous_activity` i soli intervalli di simultaneità validati e
+  `separation_ranges` i turni dopo estensione dei margini e unione;
   `operations` riporta le elaborazioni eseguite e `unresolved` quelle non eseguite.
-  I turni in `diarization.json`/RTTM e gli overlap globali non vengono estesi.
+  I turni in `diarization.json`/RTTM e gli eventi globali di `overlaps.json`
+  mantengono i confini originali.
 - `README.txt`: spiegazione semplice e indizi testuali sugli speaker.
 - `pipeline.log`: passaggi e diagnostica dei programmi.
 
@@ -262,9 +296,16 @@ acustica. Non usare questa opzione con un altro file della stessa durata.
 python3 -m unittest discover -s experiments/diarization -p 'test_*.py' -v
 ```
 
-I test usano probabilità e separatori controllati, con conversione ffmpeg reale.
+I test ripristinano i valori condivisi di `defaults.json` prima di ogni caso,
+indipendentemente da eventuali assegnazioni locali nello script. Le probabilità
+sintetiche distinguono attività, incertezza e margini in base a quelle soglie;
+i test delle singole regole usano anche parametri espliciti per i casi limite.
+Sono verificati i tre posizionamenti degli overlap, le interruzioni multiple e
+la ripresa dopo una pausa, in modalità split e merge.
+I separatori sono controllati, con conversione ffmpeg reale.
 Non misurano qualità di Nemotron/VoxLock né disponibilità CUDA: queste prove
 richiedono la workstation e i modelli installati.
+
 
 
 
