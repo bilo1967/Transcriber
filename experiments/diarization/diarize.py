@@ -37,49 +37,24 @@ GPU = 0
 # overlap. Aumentare: attività più selettiva e possibili perdite di parlato.
 # Diminuire: più attività/overlap rilevati, anche falsi positivi.
 # Vale anche per i tratti esclusivi copiabili; non è la soglia dei campioni.
-ACTIVE = 0.60
+ACTIVE = 0.333
 
-# Probabilità minima del TARGET per prelevare un frame nel campione vocale.
-# Aumentare: campioni più selettivi, ma meno audio disponibile.
-# Diminuire: più audio candidato, con maggiore rischio di campioni inaffidabili.
-# Si applica insieme a CLEAN_OTHER; deve essere almeno pari ad ACTIVE.
-CLEAN_TARGET = 0.80
-
-# Probabilità MASSIMA ammessa per CIASCUNO DEGLI ALTRI speaker:
-# - nel campione vocale (insieme a target >= CLEAN_TARGET);
-# - nei tratti copiati dall'originale (insieme a target >= ACTIVE).
-# Non è la probabilità massima ammessa per il target, né la somma degli altri.
-# Diminuire: richiede altri speaker più sicuramente assenti; meno tratti puliti.
-# Aumentare: accetta più tratti, con maggior rischio di includere altre voci.
-# Deve restare inferiore ad ACTIVE.
-CLEAN_OTHER = 0.20
-
-# Durata MINIMA, in SECONDI, dell'evento globale con almeno due speaker attivi
-# in frame strettamente consecutivi, prima di estenderne i bordi per speaker.
-# Non è la durata minima di ogni singolo speaker coinvolto nell'evento.
-# Aumentare: scarta più overlap brevi. Diminuire: ne conserva di più, compresi
-# eventuali falsi allarmi. Gli eventi scartati non avviano nuove estensioni.
+# Durata MINIMA, in SECONDI, di una sovrapposizione di voci perché un segmento
+# venga considerato una sovrapposizione. Aumentando il valore, diminuiscono i
+# segmenti che vengono trattati come sovrapposizione vocale. Diminuendolo 
+# si rende l'applicazione più sensibile a sovrapposizioni brevi, col rischio
+# di falsi allarmi.
 MIN_OVERLAP_SECONDS = 0.20
 
-# Probabilità MINIMA del solo TARGET richiesta nei frame aggiunti prima/dopo
-# un overlap già accettato. Qui non si richiede attività alta degli altri.
-# Diminuire: consente di recuperare code vocali più deboli, ma anche più rumore.
-# Aumentare: margini più selettivi, che possono fermarsi prima.
-# L'espansione si ferma al PRIMO frame sotto soglia: non salta i buchi.
-# Intervallo ammesso: 0..ACTIVE. Zero accetta anche frame con probabilità zero,
-# ma sempre entro il limite temporale OVERLAP_EDGE_MAX_MS.
-OVERLAP_EDGE_THRESHOLD = 0.15
-
-# Estensione MASSIMA in MILLISECONDI, separatamente PRIMA e DOPO ciascun
-# intervallo originale dello speaker dentro un overlap accettato.
-# 175 significa fino a 175 ms prima + 175 ms dopo, non 175 ms totali.
-# Aumentare: permette margini più lunghi, soltanto finché la soglia sopra regge.
-# Diminuire: limita il recupero dei bordi. Zero disattiva l'estensione.
-# Arrotondato per difetto a frame interi: con passo di 10 ms, 175 ms consentono
-# 17 frame, ossia 170 ms effettivi per lato (non 175 ms).
-# Un limite inferiore a un frame non aggiunge nulla. Mai oltre i bordi del file.
-# L'audio SEPARATO dei margini viene conservato nella traccia finale.
+# Intorno a un segmento di sovrapposizione, prevediamo delle code, in modo che
+# la voce non risulti troncata all'inizio o alla fine. OVERLAP_EDGE_MAX_MS = 175
+# e OVERLAP_EDGE_THRESHOLD = 0.15 significano che, prima e dopo il segmento, vengono
+# aggiunti i frame in cui lo speaker target ha oltre il 15% di probabilità di essere
+# presente (soglia) e fino a un massimo di 175ms per lato
+# Impostando OVERLAP_EDGE_THRESHOLD = 0 si selezionano OVERLAP_EDGE_MAX_MS di frame
+# a prescindere dalla soglia. Con OVERLAP_EDGE_MAX_MS=0 non vengono aggiunte code.
 OVERLAP_EDGE_MAX_MS = 175
+OVERLAP_EDGE_THRESHOLD = 0.15
 
 # Bordi INTERNI tra due turni dello STESSO speaker, senza turni di altri
 # speaker nella pausa. Non riguarda i bordi esterni della registrazione e non
@@ -99,6 +74,14 @@ SAME_SPEAKER_EDGE_THRESHOLD = 0.15
 # al centro. Questi margini sono COPIATI (o trattati con Hush se configurato),
 # non isolati con VoxLock. Non modificano i campioni vocali né i turni RTTM.
 SAME_SPEAKER_EDGE_MAX_MS = 175
+
+# I parametri CLEAN_XXXX servono per selezionare campioni vocali puliti di ciascuno 
+# speaker (target) per la separazione vocale. Valori CLEAN_TARGET=0.90 e CLEAN_OTHER=0.1
+# indicano di selezionare campioni attribuibili allo speaker target con oltre il 90% di 
+# probabilità e dove per ciascuno degli altri la probabilità è sotto al 10%.
+# CLEAN_TARGET dev'essere inferiore ad ACTIVE
+CLEAN_TARGET = 0.90
+CLEAN_OTHER = 0.10
 
 # Modalità predefinita, modificabile dalla CLI con --separation split|merge.
 # merge: concatena le clip con il loro contesto e chiama VoxLock una volta per
@@ -143,23 +126,19 @@ CONTEXT_SECONDS = 0.50
 # Si miscela con la traccia già presente: se lì c'è silenzio, sfuma verso silenzio.
 CROSSFADE_SECONDS = 0.02
 
-# True: produce un indizio testuale per riconoscere ciascuno speaker.
-# False: salta queste chiamate ASR, risparmiando tempo; le tracce restano prodotte.
-IDENTIFY_SPEAKERS = True
-
-# SECONDI di attività conservata nella traccia dello speaker, presi dall'inizio
-# e concatenati in ordine cronologico, saltando gli intervalli esclusi.
-# Non sono i primi 5 secondi della registrazione né il campione scelto per VoxLock.
-# Aumentare: frase identificativa più lunga e più lavoro ASR. Diminuire: indizio
-# più corto e meno contesto. Se il parlato è insufficiente, usa ciò che trova.
-IDENTIFY_SECONDS = 5.0
-
-# Modello delle sole frasi identificative: nemotron-asr è il piccolo modello
-# da 0.6B; nemotron-transcribe è quello da 30B e richiede molte più risorse.
-IDENTIFY_MODEL = 'nemotron-asr'
-
-# Codice lingua per le frasi identificative, es. 'it'; vuoto = default del modello.
-LANGUAGE = ''
+# I parametri IDENTIFY_XXXX stabiliscono se fornire un contesto identificativo per
+# ciascuno speaker. Nemotron riconosce gli speaker nell'ordine in cui si presentano.
+# Per identificarli, trascriviamo la prima cosa che dicono.
+# IDENTIFY_SPEAKERS vale True o False e indica se attivare il riconoscimento oppure no.
+# IDENTIFY_SECONDS = 5.0 indica di trascrivere i primi 5s di parlato di ciascuno speaker
+# IDENTIFY_MODEL = 'nemotron-asr' indica il modello da usare per la trascrizione. In
+# alternativa possiamo usare 'nemotron-transcribe', più preciso ma lento
+# IDENTIFY_LANGUAGE = '' è il codice della lingua. La stringa vuota indica di usare il
+# default o l'identificazione automatica, se supportata dal modello.
+IDENTIFY_SPEAKERS = True            # True o False
+IDENTIFY_SECONDS = 5.0              # Numero di secondi
+IDENTIFY_MODEL = 'nemotron-asr'     # 'nemotron-asr' o 'nemotron-transcribe'
+IDENTIFY_LANGUAGE = ''              # '' = auto, 'it' = italiano, 'en' = inglese ...
 
 # Comando del separatore: un elemento per ogni argomento, senza shell.
 # {input} = clip con margini e contesto; {reference} = campione dello speaker;
@@ -502,7 +481,7 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
             write_wav(clip,intro)
             try:
                 cmd=[NEMO,'transcribe',clip,'--model',IDENTIFY_MODEL,'--device',DEVICE,'--format','text','--output',text]
-                if LANGUAGE: cmd+=['--language',LANGUAGE]
+                if IDENTIFY_LANGUAGE: cmd+=['--language',IDENTIFY_LANGUAGE]
                 run(cmd); report['starts_saying']=text.read_text().strip()
             except Exception as e:
                 report['introduction_error']=str(e); LOG.warning('Caption unavailable: %s',e)
