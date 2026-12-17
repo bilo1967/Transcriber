@@ -191,7 +191,7 @@ registrati per speaker in `same_speaker_margins` in `processing.json`.
 
 ### Una chiamata VoxLock per speaker oppure per intervallo
 
-`--separation merge|split` sceglie la strategia. Il default è `merge`, definito
+`--separation none|split|merge` sceglie la strategia. Il default è `merge`, definito
 anche da `SEPARATION_MODE` in cima allo script.
 
 - `merge`: concatena in ordine cronologico tutte le clip di overlap dello
@@ -199,8 +199,12 @@ anche da `SEPARATION_MODE` in cima allo script.
   Non inserisce le lunghe pause dell'originale. I contesti comuni a due clip
   restano duplicati, per conservare gli stessi input locali della modalità split.
 - `split`: chiama VoxLock una volta per ogni intervallo esteso, come prima.
+- `none`: diagnostica senza VoxLock. Gli stessi intervalli estesi vengono riempiti
+  con l’audio originale, comprese le altre voci; margini e fade restano applicati.
+  Non richiede un campione vocale sufficiente. Gli altri filtri, se abilitati,
+  e l’ASR identificativa mantengono le proprie impostazioni.
 
-Entrambe le modalità scartano il contesto dopo la separazione, reinseriscono
+Le modalità split e merge scartano il contesto dopo la separazione, reinseriscono
 soltanto i segmenti previsti nelle posizioni originali e applicano lo stesso
 fade. La concatenazione usa un file temporaneo, evitando di tenere tutto in RAM.
 Per ogni speaker con overlap separabili, `processing.json` contiene:
@@ -215,7 +219,11 @@ Tutti gli intervalli in campioni sono `[inizio, fine)`, a 16000 Hz. In split,
 `output_extract_samples` è relativo al singolo output; in merge è relativo
 all'output concatenato. `joined_samples` descrive la concatenazione teorica
 anche in split, per facilitare il confronto. Zero chiamate se non ci sono
-overlap o manca un campione vocale sufficiente.
+overlap o manca un campione vocale sufficiente. In none le chiamate sono
+sempre zero, anche con intervalli presenti; `input_seconds` e
+`transform_wall_seconds` sono zero. Le operazioni sono marcate
+`original_unseparated`. Il contesto e la concatenazione nella mappa sono teorici;
+`output_extract_samples` indica direttamente gli indici nell’audio originale.
 
 `wall_seconds` misura l'intera fase per speaker: preparazione della mappa,
 concatenazione eventuale, conversioni, processo del separatore e reinserimento.
@@ -240,6 +248,20 @@ le tracce: VoxLock può lavorare diversamente su clip isolate o concatenate,
 quindi l'equivalenza del risultato acustico non è presunta. Per misurare anche
 il totale della pipeline a parità di condizioni, riusare le probabilità in
 entrambe le prove e mantenere identiche le impostazioni ASR e Hush.
+
+Per cercare buchi causati dal separatore, riusare lo stesso NPZ:
+
+```bash
+python3 experiments/diarization/diarize.py --separation none \
+  --probabilities prova-merge/probabilities.npz audio.mp3 prova-none
+```
+
+In alternativa impostare `"SEPARATION_MODE": "none"` in `defaults.json`.
+Il default distribuito rimane `merge`. None mantiene le stesse maschere di
+selezione e i raccordi: non riempie i buchi attribuibili a soglie, segmentazione
+o criteri di copia. Per un confronto con VoxLock, usare uno speaker con campione
+sufficiente: nelle modalità split/merge l'assenza del campione impedisce la
+separazione, mentre none può copiare ugualmente l'originale.
 
 Ogni traccia WAV ha esattamente il numero di campioni della conversione
 iniziale. L'output del separatore deve avere uguale lunghezza: non vengono
@@ -289,6 +311,25 @@ python3 experiments/diarization/diarize.py \
 
 Usare esattamente lo stesso audio: viene controllata la durata, non l'identità
 acustica. Non usare questa opzione con un altro file della stessa durata.
+
+## Corrispondenza NPZ e JSON di nemo-diarize
+
+L'adattatore Python e `nemo-diarize --mode chunked --preset v3-offline`
+usano la stessa C ABI, audio mono float32 a 16 kHz, blocchi da 10 secondi e
+raccolta progressiva delle probabilità. Con lo stesso audio, GGUF, libreria,
+preset e dispositivo producono dati corrispondenti:
+
+| NPZ della pipeline | JSON della utility |
+| --- | --- |
+| `probabilities[i, c]` | `frames[i].probabilities[c]` |
+| `seconds_per_frame` | `seconds_per_frame` |
+| Tempo del frame: `i * seconds_per_frame` | `frames[i].time` |
+
+Nessuno dei due esportatori applica `ACTIVE` alla matrice. La soglia
+`--detect-threshold` della utility riguarda solo la prima rilevazione dei canali;
+non taglia o modifica le probabilità. L'uguaglianza numerica bit per bit tra
+esecuzioni diverse non è garantita, specialmente cambiando backend o librerie.
+La pipeline continua ad accettare NPZ con `--probabilities`, non direttamente JSON.
 
 ## Verifiche locali
 

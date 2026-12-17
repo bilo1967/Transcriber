@@ -89,7 +89,9 @@ SAME_SPEAKER_EDGE_MAX_MS = DEFAULTS['SAME_SPEAKER_EDGE_MAX_MS']
 CLEAN_TARGET = DEFAULTS['CLEAN_TARGET']
 CLEAN_OTHER = DEFAULTS['CLEAN_OTHER']
 
-# Modalità predefinita, modificabile dalla CLI con --separation split|merge.
+# Modalità predefinita, modificabile dalla CLI con --separation none|split|merge.
+# none: diagnostica senza VoxLock; conserva gli stessi segmenti, margini e fade
+# copiando l'originale, comprese le altre voci. Non richiede un campione vocale.
 # merge: concatena le clip con il loro contesto e chiama VoxLock una volta per
 # speaker; usa una mappa in campioni per reinserire solo gli intervalli previsti.
 # split: chiama VoxLock separatamente per ciascun intervallo con contesto.
@@ -275,14 +277,15 @@ def same_speaker_edges(active, probabilities, speaker, step, threshold, max_ms):
 
 
 def separate_ranges(audio, track, ranges, reference, work, name, mode):
-    """Separa in una chiamata per speaker oppure una per intervallo.
+    """Separa per speaker/intervallo, o copia l'originale in modalità none.
 
     Ogni clip include il suo contesto originale, anche se duplica quello di
     un'altra clip. In merge si concatenano le clip in ordine cronologico senza
     riempire le pause originali. Gli offset interi indicano esattamente dove
     prelevare il risultato; il contesto viene scartato prima del reinserimento.
+    In none si leggono direttamente i campioni originali, senza contesto o modello.
     """
-    if mode not in ('split', 'merge'): raise ValueError('Invalid separation mode')
+    if mode not in ('none', 'split', 'merge'): raise ValueError('Invalid separation mode')
     begin_all = time.perf_counter()
     plans, offset = [], 0
     for a,b in ranges:
@@ -313,7 +316,10 @@ def separate_ranges(audio, track, ranges, reference, work, name, mode):
     operations = []
     for n,plan in enumerate(plans):
         start,end = plan['source_samples']; lo,hi = plan['context_samples']
-        if mode == 'merge':
+        if mode == 'none':
+            excerpt = np.array(audio[start:end])
+            plan['output_extract_samples'] = [start,end]  # Original audio, no model output.
+        elif mode == 'merge':
             base = plan['joined_samples'][0]
             excerpt = np.array(merged_output[base+start-lo:base+end-lo])
             plan['output_extract_samples'] = [base+start-lo,base+end-lo]
@@ -328,12 +334,13 @@ def separate_ranges(audio, track, ranges, reference, work, name, mode):
             weight[:fade] = np.linspace(0,1,fade)
             weight[-fade:] = np.linspace(1,0,fade)
         track[start:end] = track[start:end]*(1-weight)+excerpt*weight
-        operations.append({'start':plan['start'],'end':plan['end'],'method':'separated',
+        operations.append({'start':plan['start'],'end':plan['end'],
+                           'method':'original_unseparated' if mode == 'none' else 'separated',
                            'context':[lo/RATE,hi/RATE]})
-    stats = {'mode':mode,'calls':calls,'input_seconds':offset/RATE,
+    stats = {'mode':mode,'calls':calls,'input_seconds':0.0 if mode == 'none' else offset/RATE,
              'wall_seconds':time.perf_counter()-begin_all,'transform_wall_seconds':elapsed,'segments':plans}
     LOG.info('%s separation=%s calls=%d input=%.3fs wall=%.3fs (includes conversion/IO)',
-             name,mode,calls,offset/RATE,stats['wall_seconds'])
+             name,mode,calls,stats['input_seconds'],stats['wall_seconds'])
     return operations, stats
 
 
@@ -411,7 +418,7 @@ def transform(command, data, reference, work, name):
 def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
     """Normalize, diarize, classify intervals, extract references and render tracks."""
     pipeline_begin = time.perf_counter()
-    if separation not in ('split','merge'): raise ValueError('Invalid separation mode')
+    if separation not in ('none','split','merge'): raise ValueError('Invalid separation mode')
     work = dest/'work'; work.mkdir(); (dest/'references').mkdir(); (dest/'introductions').mkdir()
     audio = read_audio(source,work/'source.f32'); length = len(audio); duration = length/RATE
     probability_path = dest/'probabilities.npz'
@@ -476,15 +483,16 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
             operations.append({'start':a,'end':b,'method':'hush' if HUSH_COMMAND else 'original'})
         unresolved=[]
         separation_stats={'mode':separation,'calls':0,'input_seconds':0.0,'wall_seconds':0.0,'transform_wall_seconds':0.0,'segments':[]}
-        if len(reference)<MIN_REFERENCE_SECONDS*RATE:
+        can_render_overlap = separation == 'none' or len(reference)>=MIN_REFERENCE_SECONDS*RATE
+        if not can_render_overlap:
             unresolved=[{'start':a,'end':b,'reason':'insufficient_clean_reference'} for a,b in separation_ranges]
         else:
             separated_operations,separation_stats=separate_ranges(
                 audio,track,separation_ranges,refpath,work,name,separation)
             operations.extend(separated_operations)
-        # Accepted margins contain separated audio too. Other uncertain activity
-        # remains silent; rejected short overlaps never seed their own extension.
-        resolved = copy_mask | (separation_mask if len(reference)>=MIN_REFERENCE_SECONDS*RATE else False)
+        # Accepted margins contain rendered audio too (original in none).
+        # Other uncertain activity remains silent; rejected short overlaps never seed their own extension.
+        resolved = copy_mask | (separation_mask if can_render_overlap else False)
         uncertain = spans(activity & ~resolved,step,duration)
         report={'speaker':sid,'file':name+'.wav','activity':all_ranges,'reference':provenance,
                 'reference_seconds':len(reference)/RATE,'overlaps':core_ranges,
@@ -522,7 +530,9 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
                'separation_calls':sum(r['separation']['calls'] for r in reports),'speakers':reports})
     lines=['DIARIZZAZIONE SPERIMENTALE',f'Originale: {source.name}',f'Durata: {duration:.3f} secondi.',
            'Audio mono PCM16 a 16000 Hz, con durata e posizione temporale comuni.',
-           'Turni coinvolti in sovrapposizioni isolati per intero, con campione vocale e margini.',
+           ('Turni con sovrapposizioni copiati dall’originale, con altre voci: diagnostica senza VoxLock.'
+            if separation=='none' else
+            'Turni coinvolti in sovrapposizioni isolati per intero, con campione vocale e margini.'),
            'La ripresa dopo una pausa è un turno distinto; altri tratti puliti copiati dall’originale.',
            'Bordi interni estesi tra turni dello stesso speaker senza turni intermedi di altri.',
            f'Modalità separazione: {separation}. Tempi e mappa dei segmenti in processing.json.',
@@ -545,8 +555,9 @@ def main():
     parser.add_argument('audio',type=Path); parser.add_argument('destination',type=Path)
     parser.add_argument('-f','--force',action='store_true',help='Replace an existing output directory after success')
     parser.add_argument('--probabilities',type=Path,help='Reuse a probabilities.npz from the same audio')
-    parser.add_argument('--separation',choices=('split','merge'),default=SEPARATION_MODE,
-                        help='merge: one separator call per speaker (default); split: one per interval')
+    parser.add_argument('--separation',choices=('none','split','merge'),default=SEPARATION_MODE,
+                        help='none: original audio without VoxLock; split: one call per interval; '
+                             'merge: one call per speaker (default: %(default)s)')
     args=parser.parse_args(); source=args.audio.expanduser().resolve()
     dest=args.destination.expanduser().absolute()
     if not source.is_file(): parser.error('Input audio not found')

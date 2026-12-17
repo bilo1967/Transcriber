@@ -81,6 +81,30 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(data['speakers'][0]['unresolved'])
         self.assertEqual(self.read(out/'speaker_01.wav')[round(2.2*d.RATE)],0)
 
+    def test_none_copies_overlap_audio_without_separator_or_reference(self):
+        from unittest.mock import patch
+        d.MIN_REFERENCE_SECONDS=d.REFERENCE_SECONDS+1
+        out=self.root/'diagnostic'; out.mkdir()
+        with patch.object(d,'transform',side_effect=AssertionError('No separator expected')) as transform:
+            d.pipeline(self.audio,out,self.prob,'none')
+        transform.assert_not_called()
+        report=json.loads((out/'processing.json').read_text())
+        self.assertEqual(report['separation_mode'],'none')
+        self.assertEqual(report['separation_calls'],0)
+        for speaker in report['speakers']:
+            self.assertEqual(speaker['unresolved'],[])
+            self.assertEqual(speaker['separation']['input_seconds'],0)
+            self.assertEqual(speaker['separation']['transform_wall_seconds'],0)
+            methods=[op['method'] for op in speaker['operations']]
+            self.assertIn('original_unseparated',methods)
+            self.assertNotIn('separated',methods)
+        a=self.read(out/'speaker_01.wav'); b=self.read(out/'speaker_02.wav')
+        self.assertEqual(len(a),len(self.samples)); self.assertEqual(len(b),len(a))
+        self.assertAlmostEqual(a[round(2.2*d.RATE)],.4,places=3)
+        self.assertAlmostEqual(b[round(2.2*d.RATE)],.4,places=3)
+        self.assertEqual(a[round(5.05*d.RATE)],0)  # Same rejected short overlap.
+        self.assertEqual(a[round(7.1*d.RATE)],0)   # Same uncertain attribution.
+
     def test_extended_margins_are_separated_and_keep_original_timing(self):
         with np.load(self.prob) as archive: p=archive['probabilities'].copy()
         p[195:200,1]=self.margin_probability; p[250:255,1]=self.margin_probability
@@ -120,11 +144,12 @@ class PipelineTests(unittest.TestCase):
     def test_force_success_and_no_force_refusal(self):
         out=self.root/'previous'; out.mkdir(); (out/'sentinel').write_text('old')
         silent=self.root/'silent.npz';np.savez(silent,probabilities=np.zeros((800,2)),seconds_per_frame=.01)
-        cmd=[sys.executable,d.__file__,'--probabilities',str(silent),str(self.audio),str(out)]
+        cmd=[sys.executable,d.__file__,'--separation','none','--probabilities',str(silent),str(self.audio),str(out)]
         self.assertNotEqual(subprocess.run(cmd,capture_output=True).returncode,0)
         completed=subprocess.run(cmd[:2]+['-f']+cmd[2:],capture_output=True)
         self.assertEqual(completed.returncode,0,completed.stderr.decode())
         self.assertFalse((out/'sentinel').exists());self.assertTrue((out/'README.txt').exists())
+        self.assertEqual(json.loads((out/'processing.json').read_text())['separation_mode'],'none')
 
     def test_small_asr_caption(self):
         fake=self.root/'nemo-asr'
@@ -261,7 +286,7 @@ class PipelineTests(unittest.TestCase):
         audio=np.arange(1000,dtype=np.float32)/10000
         ranges=[(0.,.01),(.02,.03),(.05,1000/d.RATE)]
         tracks=[]
-        for mode,expected_calls in [('split',3),('merge',1)]:
+        for mode,expected_calls in [('split',3),('merge',1),('none',0)]:
             track=np.zeros(1000,dtype=np.float32)
             with patch.object(d,'CROSSFADE_SECONDS',0), patch.object(d,'transform',side_effect=lambda cmd,data,*args:np.array(data)) as fake:
                 operations,stats=d.separate_ranges(audio,track,ranges,'ref',self.root,'speaker-'+mode,mode)
@@ -273,7 +298,7 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(b-a,y-x)
                 np.testing.assert_array_equal(track[a:b],audio[a:b])
             tracks.append(track)
-        np.testing.assert_array_equal(*tracks)
+        for track in tracks[1:]: np.testing.assert_array_equal(tracks[0],track)
         self.assertEqual(tracks[0][round(.015*d.RATE)],0)
 
     def test_two_overlaps_pipeline_calls_and_original_alignment(self):
