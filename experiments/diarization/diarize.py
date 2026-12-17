@@ -84,8 +84,9 @@ SAME_SPEAKER_EDGE_MAX_MS = DEFAULTS['SAME_SPEAKER_EDGE_MAX_MS']
 # speaker (target) per la separazione vocale. Valori CLEAN_TARGET=0.90 e CLEAN_OTHER=0.1
 # indicano di selezionare campioni attribuibili allo speaker target con oltre il 90% di 
 # probabilità e dove per ciascuno degli altri la probabilità è sotto al 10%.
-# CLEAN_TARGET deve essere almeno pari ad ACTIVE. CLEAN_OTHER serve anche a
-# evitare di copiare altre voci nei tratti presi direttamente dall'originale.
+# CLEAN_TARGET deve essere almeno pari ad ACTIVE. Queste soglie proteggono il
+# campione dato a VoxLock. La copia dell'originale usa invece ACTIVE: si copia
+# quando il target è l'unico speaker attivo, senza imporre CLEAN_OTHER agli altri.
 CLEAN_TARGET = DEFAULTS['CLEAN_TARGET']
 CLEAN_OTHER = DEFAULTS['CLEAN_OTHER']
 
@@ -451,7 +452,9 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
         if not activity.any(): continue
         sid = speaker+1; name = f'speaker_{sid:02d}'
         others = np.max(np.delete(p,speaker,axis=1),axis=1) if p.shape[1]>1 else np.zeros(len(p))
-        exclusive = activity & (others <= CLEAN_OTHER)
+        # Use the same activity threshold for both exclusive speech and overlaps.
+        # Otherwise CLEAN_OTHER < others < ACTIVE would leave active speech silent.
+        exclusive = activity & (others < ACTIVE)
         clean = (p[:,speaker]>=CLEAN_TARGET) & (others<=CLEAN_OTHER)
         same_edges = same_speaker_edges(active,p[:,speaker],speaker,step,
                                        SAME_SPEAKER_EDGE_THRESHOLD,SAME_SPEAKER_EDGE_MAX_MS)

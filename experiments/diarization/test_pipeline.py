@@ -64,7 +64,7 @@ class PipelineTests(unittest.TestCase):
         self.assertAlmostEqual(a[1000],.1,places=3)  # Whole A turn, including pre-overlap speech.
         self.assertAlmostEqual(a[round(2.2*d.RATE)],.1,places=3)
         self.assertEqual(a[round(5.05*d.RATE)],0)  # Rejected short overlap.
-        self.assertEqual(a[round(7.1*d.RATE)],0)   # Uncertain speaker attribution.
+        self.assertAlmostEqual(a[round(7.1*d.RATE)],.4,places=3)  # Only A is ACTIVE.
         self.assertEqual(b[1000],0)
         self.assertEqual(json.loads((out/'overlaps.json').read_text()),[{'start':2.,'end':2.5}])
         report=json.loads((out/'processing.json').read_text())
@@ -103,7 +103,30 @@ class PipelineTests(unittest.TestCase):
         self.assertAlmostEqual(a[round(2.2*d.RATE)],.4,places=3)
         self.assertAlmostEqual(b[round(2.2*d.RATE)],.4,places=3)
         self.assertEqual(a[round(5.05*d.RATE)],0)  # Same rejected short overlap.
-        self.assertEqual(a[round(7.1*d.RATE)],0)   # Same uncertain attribution.
+        self.assertAlmostEqual(a[round(7.1*d.RATE)],.4,places=3)  # Other stays below ACTIVE.
+
+    def test_single_active_voice_is_copied_despite_uncertain_other_channels(self):
+        from unittest.mock import patch
+        p=np.zeros((800,4),dtype=np.float32)
+        p[100:300,2]=self.speech
+        p[100:300,1]=self.uncertain_other  # Above CLEAN_OTHER but below ACTIVE.
+        np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
+        for mode in ('merge','none'):
+            with self.subTest(mode=mode):
+                out=self.root/mode; out.mkdir()
+                with patch.object(d,'transform',side_effect=AssertionError('No overlap to separate')):
+                    d.pipeline(self.audio,out,self.prob,mode)
+                report=json.loads((out/'processing.json').read_text())
+                self.assertEqual(report['separation_calls'],0)
+                self.assertEqual(len(report['speakers']),1)
+                speaker=report['speakers'][0]
+                self.assertEqual(speaker['speaker'],3)  # Channel 2 is speaker_03.
+                self.assertEqual(speaker['reference_seconds'],0)  # Stricter sample rule stays intact.
+                self.assertEqual(speaker['overlaps'],[])
+                self.assertEqual(speaker['uncertain_silenced'],[])
+                track=self.read(out/'speaker_03.wav')
+                np.testing.assert_allclose(track[d.RATE:3*d.RATE],.4,atol=.001)
+                self.assertFalse(track[:d.RATE].any()); self.assertFalse(track[3*d.RATE:].any())
 
     def test_extended_margins_are_separated_and_keep_original_timing(self):
         with np.load(self.prob) as archive: p=archive['probabilities'].copy()

@@ -70,7 +70,9 @@ NeMo gira in un processo separato, liberando la GPU prima di VoxLock e ASR.
   per almeno 0,20 secondi. Cambi nella combinazione di speaker non interrompono
   l'evento globale. Ogni turno continuo che partecipa all'evento viene
   selezionato per intero per quello speaker.
-- Tratto esclusivo copiabile: target attivo, tutti gli altri al massimo 0,10.
+- Tratto esclusivo copiabile: target almeno ad `ACTIVE`, tutti gli altri sotto
+  `ACTIVE`. Si usa la stessa soglia del rilevamento overlap, evitando buchi
+  quando un altro canale supera `CLEAN_OTHER` ma non risulta attivo.
 - Campione: target almeno 0,90, tutti gli altri al massimo 0,10; esclusi
   0,05 secondi ai bordi. Tratti ordinati dal più lungo, aggregati fino a 4 secondi.
 - Estrazione sui turni interi coinvolti in sovrapposizioni, estesi ai margini
@@ -120,7 +122,7 @@ Ogni confronto si applica al singolo frame, non alla media dell'intero segmento.
 | --- | --- | --- | --- |
 | `ACTIVE` | `0.333`: probabilità minima del target per considerarlo attivo; almeno due speaker attivi creano un candidato overlap | Attività più selettiva; può perdere parlato e overlap | Rileva più attività, anche falsi positivi |
 | `CLEAN_TARGET` | `0.90`: probabilità minima del target nei campioni vocali | Meno materiale candidato, più selettivo | Più materiale, potenzialmente meno affidabile |
-| `CLEAN_OTHER` | `0.10`: evita altre voci nei campioni vocali e nei tratti copiati, limitando la probabilità di ciascun altro speaker | Accetta più tratti, con maggior rischio di altre voci | Richiede gli altri speaker più sicuramente assenti; meno tratti disponibili |
+| `CLEAN_OTHER` | `0.10`: protegge il campione vocale per VoxLock dalla presenza di altre voci | Accetta più materiale per il campione, con maggior rischio di contaminazione | Campioni più selettivi, con meno materiale disponibile |
 | `MIN_OVERLAP_SECONDS` | `0.20 s`: durata minima dell'evento globale con almeno due speaker attivi, prima di estenderne i bordi | Scarta più overlap brevi | Conserva più overlap brevi, anche falsi allarmi |
 | `OVERLAP_EDGE_THRESHOLD` | `0.15`: probabilità minima del solo target nei frame aggiunti ai bordi | Margini più selettivi, che possono fermarsi prima | Recupera anche code deboli, con maggior rischio di rumore |
 | `OVERLAP_EDGE_MAX_MS` | `175 ms per lato`: tetto all'estensione prima e dopo ciascun turno intero coinvolto in overlap | Permette margini più lunghi se la soglia regge | Limita i margini; zero disattiva l'estensione |
@@ -135,6 +137,14 @@ I dettagli sono commentati anche direttamente sopra ogni assegnazione nello
 script. Mantenere `0 <= CLEAN_OTHER < ACTIVE <= CLEAN_TARGET <= 1` e
 `0 <= OVERLAP_EDGE_THRESHOLD <= ACTIVE`. Per una configurazione utile,
 `MIN_REFERENCE_SECONDS` non deve superare `REFERENCE_SECONDS`.
+
+**Campione vocale e copia hanno criteri diversi.** `CLEAN_TARGET` e
+`CLEAN_OTHER` servono soltanto a scegliere il campione pulito per VoxLock.
+La copia dell'originale dipende invece da `ACTIVE`: se il target è l'unico
+speaker attivo, si copia. Un altro canale tra `CLEAN_OTHER` e `ACTIVE` può rendere
+quel tratto inadatto al campione, ma non deve creare silenzio nella traccia.
+Se almeno due speaker sono attivi, si applicano le regole degli overlap;
+se nessuno è attivo, si applicano solo gli eventuali margini ammessi.
 
 **Esempio dei margini:** un intervallo da 10,000 a 11,000 secondi, con limite
 175 ms per lato e passo di 10 ms, può diventare al massimo 9,830–11,170:\nil limite viene arrotondato per difetto a 17 frame, ossia 170 ms per lato. Si ferma prima se
