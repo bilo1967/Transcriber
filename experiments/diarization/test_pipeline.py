@@ -73,7 +73,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(report['speakers'][0]['overlaps'],[[0.,3.]])
         self.assertEqual(report['speakers'][0]['simultaneous_activity'],[[2.,2.5]])
         self.assertTrue((out/'README.txt').is_file()); self.assertFalse((out/'work').exists())
-        self.assertLessEqual(report['speakers'][0]['reference_seconds'],d.REFERENCE_SECONDS)
+        self.assertLessEqual(report['speakers'][0]['reference_seconds'],d.MAX_REFERENCE_SECONDS)
 
     def test_missing_reference_is_reported(self):
         with np.load(self.prob) as archive: p=archive['probabilities'].copy()
@@ -83,6 +83,17 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(data['speakers'][0]['unresolved'])
         self.assertEqual(data['speakers'][0]['unresolved'][0]['reason'],'missing_clean_reference')
         self.assertEqual(self.read(out/'speaker_01.wav')[round(2.2*d.RATE)],0)
+
+    def test_reference_is_truncated_at_the_maximum(self):
+        d.MAX_REFERENCE_SECONDS=.125
+        out=self.pipeline()
+        report=json.loads((out/'processing.json').read_text())
+        for speaker in report['speakers']:
+            self.assertAlmostEqual(speaker['reference_seconds'],.125)
+            self.assertAlmostEqual(sum(b-a for a,b in speaker['reference']),.125)
+            path=out/'references'/f"speaker_{speaker['speaker']:02d}.wav"
+            with wave.open(str(path),'rb') as ref:
+                self.assertEqual(ref.getnframes(),round(.125*d.RATE))
 
     def test_none_copies_overlap_audio_without_separator_or_reference(self):
         from unittest.mock import patch

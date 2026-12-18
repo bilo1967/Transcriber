@@ -97,14 +97,13 @@ CLEAN_OTHER = DEFAULTS['CLEAN_OTHER']
 # e qualità vanno confrontati, non si presume che gli output siano identici.
 SEPARATION_MODE = DEFAULTS['SEPARATION_MODE']
 
-# Durata desiderata del CAMPIONE VOCALE, in SECONDI, non del turno da separare.
-# Prende prima il tratto pulito più lungo, poi altri, fino a questo totale.
-# Aumentare: campione potenzialmente più lungo, se esistono tratti sufficienti.
-# Diminuire: campione più corto. Se il materiale è scarso, non inventa/padda audio.
-REFERENCE_SECONDS = DEFAULTS['REFERENCE_SECONDS']
+# Durata MASSIMA del CAMPIONE VOCALE, in SECONDI, non del turno da separare.
+# Prende prima il tratto pulito più lungo, poi altri, fino a questo limite.
+# L'eccedenza viene tagliata; se c'è meno audio, viene usato tutto quello disponibile.
+# Aumentare: consente un campione più lungo. Diminuire: lo limita maggiormente.
+MAX_REFERENCE_SECONDS = DEFAULTS['MAX_REFERENCE_SECONDS']
 
-# Qualunque campione non vuoto viene passato a VoxLock, anche se più breve
-# di REFERENCE_SECONDS: è una durata desiderata, non un requisito minimo.
+# Qualunque campione non vuoto viene passato a VoxLock, senza durata minima.
 # Se non esiste alcun campione selezionabile, il report indica missing_clean_reference.
 
 # SECONDI rimossi da CIASCUN BORDO di ogni tratto pulito candidato al campione.
@@ -442,7 +441,7 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
         candidates = [(a+REFERENCE_TRIM_SECONDS,b-REFERENCE_TRIM_SECONDS)
                       for a,b in spans(clean,step,duration) if b-a>2*REFERENCE_TRIM_SECONDS]
         candidates.sort(key=lambda t: t[1]-t[0], reverse=True)
-        reference, provenance = gather(audio,candidates,REFERENCE_SECONDS)
+        reference, provenance = gather(audio,candidates,MAX_REFERENCE_SECONDS)
         refpath = dest/'references'/(name+'.wav')
         if separation_ranges and len(reference): write_wav(refpath,reference)
         LOG.info('%s: %d turns, %d turns with overlap -> %d extended ranges, reference %.2f s',

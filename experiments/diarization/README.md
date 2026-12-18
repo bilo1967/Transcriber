@@ -105,8 +105,8 @@ classificata separatamente. I segmenti puliti usano `SINGLE_SPEAKER_EDGE_*`
 su entrambi i lati, indipendentemente da chi parla prima o dopo.
 
 I campioni per VoxLock continuano a essere prelevati soltanto dalle parti pulite.
-Non c'è una durata minima del campione: `REFERENCE_SECONDS` è soltanto il
-totale desiderato. Ogni campione non vuoto ottenuto dopo selezione e rifilatura
+`MAX_REFERENCE_SECONDS` limita la durata massima del campione: l'eccedenza
+viene tagliata e, se c'è meno materiale, viene usato tutto quello disponibile. Ogni campione non vuoto ottenuto dopo selezione e rifilatura
 viene passato al separatore. Se non esiste alcun campione, la separazione
 è segnalata come irrisolta (`missing_clean_reference`); restano utilizzabili
 i tratti già copiabili dall'originale.
@@ -129,7 +129,7 @@ Ogni confronto si applica al singolo frame, non alla media dell'intero segmento.
 | `MIN_OVERLAP_SECONDS` | `0.20 s`: durata minima dell'evento globale con almeno due speaker attivi, prima di estenderne i bordi | Scarta più overlap brevi | Conserva più overlap brevi, anche falsi allarmi |
 | `OVERLAP_EDGE_THRESHOLD` | `0.15`: probabilità minima del solo target nei frame aggiunti ai bordi | Margini più selettivi, che possono fermarsi prima | Recupera anche code deboli, con maggior rischio di rumore |
 | `OVERLAP_EDGE_MAX_MS` | `175 ms per lato`: tetto all'estensione prima e dopo ciascun turno intero coinvolto in overlap | Permette margini più lunghi se la soglia regge | Limita i margini; zero disattiva l'estensione |
-| `REFERENCE_SECONDS` | `4 s`: totale desiderato del campione, concatenando i tratti puliti dal più lungo | Usa più materiale, se disponibile | Usa un campione più corto |
+| `MAX_REFERENCE_SECONDS` | `4 s`: durata massima del campione; taglia l’eccedenza, senza richiedere di raggiungere il limite | Consente più materiale, se disponibile | Tronca il campione a un limite più basso |
 | `REFERENCE_TRIM_SECONDS` | `0.05 s per lato`: audio scartato ai bordi di ogni tratto candidato al campione | Evita maggiormente i cambi turno, riducendo il materiale | Conserva più materiale e bordi meno sicuri; zero non rifila |
 | `CONTEXT_SECONDS` | `0.50 s per lato`: audio in più passato a VoxLock oltre i margini conservati, poi scartato | Più contesto e lavoro, senza allungare direttamente il segmento reinserito | Meno contesto e lavoro; zero non aggiunge contesto |
 | `CROSSFADE_SECONDS` | `0.02 s per lato`: dissolvenza dentro i bordi estesi del segmento reinserito | Raccordo più graduale, ma attenuazione più lunga della voce | Raccordo più breve e potenzialmente brusco; zero disattiva il fade |
@@ -206,7 +206,8 @@ Gli intervalli aggiunti sono registrati per speaker in `single_speaker_margins`
 in `processing.json` (al posto di `same_speaker_margins`).
 
 Aggiornare anche `defaults.json`: le chiavi `SAME_SPEAKER_*` sono state rinominate
-`SINGLE_SPEAKER_*` e `MIN_REFERENCE_SECONDS` è stato rimosso.
+`SINGLE_SPEAKER_*`, `REFERENCE_SECONDS` è stato rinominato `MAX_REFERENCE_SECONDS`
+e `MIN_REFERENCE_SECONDS` è stato rimosso.
 
 ### Una chiamata VoxLock per speaker oppure per intervallo
 
