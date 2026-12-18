@@ -61,24 +61,21 @@ MIN_OVERLAP_SECONDS = DEFAULTS['MIN_OVERLAP_SECONDS']
 OVERLAP_EDGE_MAX_MS = DEFAULTS['OVERLAP_EDGE_MAX_MS']
 OVERLAP_EDGE_THRESHOLD = DEFAULTS['OVERLAP_EDGE_THRESHOLD']
 
-# Bordi INTERNI tra due turni dello STESSO speaker, senza turni di altri
-# speaker nella pausa. Non riguarda i bordi esterni della registrazione e non
-# richiede una durata massima della pausa: il centro può restare silenzioso.
-# Probabilità MINIMA del target nei frame aggiunti da ciascun bordo interno.
-# Diminuire: recupera code più deboli, ma anche più rumore/musica dell'originale.
-# Aumentare: si ferma prima. Stop al primo frame sotto soglia, senza saltare buchi.
-# Nessuna ulteriore soglia sugli altri: vale l'assenza di turni intermedi (ACTIVE).
-SAME_SPEAKER_EDGE_THRESHOLD = DEFAULTS['SAME_SPEAKER_EDGE_THRESHOLD']
+# Margini prima e dopo OGNI segmento con un solo speaker attivo, anche se
+# è il primo, l'ultimo o l'unico, indipendentemente da chi parla ai suoi lati.
+# Probabilità MINIMA del target nei frame aggiunti: si ferma al primo frame
+# sotto soglia, senza saltare buchi. Nessun controllo aggiuntivo sugli altri.
+# Diminuire: recupera code più deboli, ma può includere più rumore o altre voci.
+# Aumentare: margini più selettivi. Non cambia la selezione del campione vocale.
+SINGLE_SPEAKER_EDGE_THRESHOLD = DEFAULTS['SINGLE_SPEAKER_EDGE_THRESHOLD']
 
-# MILLISECONDI massimi per ciascun bordo interno: fine del primo turno e
-# inizio del successivo. 175 permette fino a 175 ms da CIASCUN lato della pausa.
-# Aumentare: può recuperare più audio, solo finché regge la soglia precedente.
-# Diminuire: conserva meno margine. Zero disattiva questa regola.
-# Arrotondato per difetto a frame interi (175 ms -> 170 ms con passo 10 ms).
-# Se i margini si incontrano il tratto è continuo; altrimenti resta silenzio
-# al centro. Questi margini sono COPIATI (o trattati con Hush se configurato),
-# non isolati con VoxLock. Non modificano i campioni vocali né i turni RTTM.
-SAME_SPEAKER_EDGE_MAX_MS = DEFAULTS['SAME_SPEAKER_EDGE_MAX_MS']
+# MILLISECONDI massimi per CIASCUN lato del segmento pulito.
+# 175 ms consentono 170 ms effettivi con frame da 10 ms; 0 disattiva i margini.
+# Stop ai limiti del file. I segmenti estesi che si incontrano vengono uniti.
+# L'audio aggiunto è COPIATO dall'originale (o trattato con Hush), non separato.
+# I turni destinati a VoxLock usano invece OVERLAP_EDGE_*, senza sommare le due
+# estensioni. Le regioni separate hanno precedenza nel rendering finale.
+SINGLE_SPEAKER_EDGE_MAX_MS = DEFAULTS['SINGLE_SPEAKER_EDGE_MAX_MS']
 
 # I parametri CLEAN_XXXX servono per selezionare campioni vocali puliti di ciascuno 
 # speaker (target) per la separazione vocale. Valori CLEAN_TARGET=0.90 e CLEAN_OTHER=0.1
@@ -106,12 +103,9 @@ SEPARATION_MODE = DEFAULTS['SEPARATION_MODE']
 # Diminuire: campione più corto. Se il materiale è scarso, non inventa/padda audio.
 REFERENCE_SECONDS = DEFAULTS['REFERENCE_SECONDS']
 
-# Durata MINIMA del CAMPIONE VOCALE, in SECONDI, per autorizzare la separazione.
-# Aumentare: più speaker senza campione sufficiente, quindi overlap irrisolti.
-# Diminuire: permette campioni più brevi, potenzialmente meno rappresentativi.
-# Sotto questo limite gli overlap non vengono isolati e restano segnalati.
-# Per una configurazione utile, non superare REFERENCE_SECONDS.
-MIN_REFERENCE_SECONDS = DEFAULTS['MIN_REFERENCE_SECONDS']
+# Qualunque campione non vuoto viene passato a VoxLock, anche se più breve
+# di REFERENCE_SECONDS: è una durata desiderata, non un requisito minimo.
+# Se non esiste alcun campione selezionabile, il report indica missing_clean_reference.
 
 # SECONDI rimossi da CIASCUN BORDO di ogni tratto pulito candidato al campione.
 # 0.05 toglie 50 ms all'inizio e 50 ms alla fine; non riguarda le tracce finali.
@@ -230,12 +224,12 @@ def turns_with_overlap(activity, accepted_overlap):
     return selected
 
 
-def extend_overlap_edges(core, probabilities, step, threshold, max_ms):
+def extend_segment_edges(core, probabilities, step, threshold, max_ms):
     """Keep every core frame and grow each edge through consecutive target frames.
 
     The budget is per original edge, rounded down to whole native timeslices.
     Stop at the first probability below threshold; never jump across a gap.
-    Union of grown intervals merges touching/overlapping ranges before VoxLock.
+    Union of grown intervals merges touching/overlapping ranges for rendering.
     """
     extended = core.copy()
     budget = int(np.floor(max_ms / (1000*step) + 1e-9))
@@ -249,32 +243,6 @@ def extend_overlap_edges(core, probabilities, step, threshold, max_ms):
             right += 1
         extended[left:right] = True
     return extended
-
-
-def same_speaker_edges(active, probabilities, speaker, step, threshold, max_ms):
-    """Estende solo i bordi affacciati su una pausa tra turni dello stesso speaker.
-
-    La presenza di qualunque frame ACTIVE di un altro speaker nella pausa
-    impedisce entrambe le estensioni. Nessun limite alla durata della pausa.
-    Si analizzano i turni originali, non quelli già estesi, evitando propagazioni.
-    """
-    extra = np.zeros(len(active), dtype=bool)
-    budget = int(np.floor(max_ms / (1000*step) + 1e-9))
-    if not budget: return extra
-    changes = np.diff(np.r_[False, active[:,speaker], False].astype(np.int8))
-    starts, ends = np.flatnonzero(changes == 1), np.flatnonzero(changes == -1)
-    other = np.any(np.delete(active, speaker, axis=1), axis=1)
-    for left, right in zip(ends[:-1], starts[1:]):
-        if other[left:right].any(): continue
-        i = left
-        while i < min(right, left+budget) and probabilities[i] >= threshold:
-            extra[i] = True
-            i += 1
-        i = right-1
-        while i >= max(left, right-budget) and probabilities[i] >= threshold:
-            extra[i] = True
-            i -= 1
-    return extra
 
 
 def separate_ranges(audio, track, ranges, reference, work, name, mode):
@@ -456,15 +424,19 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
         # Otherwise CLEAN_OTHER < others < ACTIVE would leave active speech silent.
         exclusive = activity & (others < ACTIVE)
         clean = (p[:,speaker]>=CLEAN_TARGET) & (others<=CLEAN_OTHER)
-        same_edges = same_speaker_edges(active,p[:,speaker],speaker,step,
-                                       SAME_SPEAKER_EDGE_THRESHOLD,SAME_SPEAKER_EDGE_MAX_MS)
-        copy_mask = exclusive | same_edges
-        exclusive_ranges = spans(copy_mask,step,duration)
         all_ranges = spans(activity,step,duration)
         simultaneous_ranges = spans(activity & overlap,step,duration)
         overlap_core = turns_with_overlap(activity, overlap)
         core_ranges = spans(overlap_core,step,duration)
-        separation_mask = extend_overlap_edges(overlap_core, p[:,speaker], step,
+        # Only clean segments seed copied margins. An overlap turn receives
+        # OVERLAP_EDGE_* margins instead, even on its locally exclusive parts.
+        single_core = exclusive & ~overlap_core
+        single_extended = extend_segment_edges(single_core, p[:,speaker], step,
+                                              SINGLE_SPEAKER_EDGE_THRESHOLD, SINGLE_SPEAKER_EDGE_MAX_MS)
+        single_edges = single_extended & ~single_core
+        copy_mask = exclusive | single_edges
+        exclusive_ranges = spans(copy_mask,step,duration)
+        separation_mask = extend_segment_edges(overlap_core, p[:,speaker], step,
                                               OVERLAP_EDGE_THRESHOLD, OVERLAP_EDGE_MAX_MS)
         separation_ranges = spans(separation_mask,step,duration)
         candidates = [(a+REFERENCE_TRIM_SECONDS,b-REFERENCE_TRIM_SECONDS)
@@ -486,9 +458,9 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
             operations.append({'start':a,'end':b,'method':'hush' if HUSH_COMMAND else 'original'})
         unresolved=[]
         separation_stats={'mode':separation,'calls':0,'input_seconds':0.0,'wall_seconds':0.0,'transform_wall_seconds':0.0,'segments':[]}
-        can_render_overlap = separation == 'none' or len(reference)>=MIN_REFERENCE_SECONDS*RATE
+        can_render_overlap = separation == 'none' or len(reference)>0
         if not can_render_overlap:
-            unresolved=[{'start':a,'end':b,'reason':'insufficient_clean_reference'} for a,b in separation_ranges]
+            unresolved=[{'start':a,'end':b,'reason':'missing_clean_reference'} for a,b in separation_ranges]
         else:
             separated_operations,separation_stats=separate_ranges(
                 audio,track,separation_ranges,refpath,work,name,separation)
@@ -501,7 +473,7 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
                 'reference_seconds':len(reference)/RATE,'overlaps':core_ranges,
                 'simultaneous_activity':simultaneous_ranges,
                 'separation_ranges':separation_ranges,
-                'same_speaker_margins':spans(same_edges,step,duration),
+                'single_speaker_margins':spans(single_edges,step,duration),
                 'separation':separation_stats,
                 'unresolved':unresolved,'uncertain_silenced':uncertain,'operations':operations}
         write_wav(dest/(name+'.wav'),track)
@@ -537,7 +509,7 @@ def pipeline(source, dest, supplied=None, separation=SEPARATION_MODE):
             if separation=='none' else
             'Turni coinvolti in sovrapposizioni isolati per intero, con campione vocale e margini.'),
            'La ripresa dopo una pausa è un turno distinto; altri tratti puliti copiati dall’originale.',
-           'Bordi interni estesi tra turni dello stesso speaker senza turni intermedi di altri.',
+           'Margini estesi ai due lati di ogni segmento con un solo speaker attivo.',
            f'Modalità separazione: {separation}. Tempi e mappa dei segmenti in processing.json.',
            'I tratti incerti o non separabili sono silenziati e descritti in processing.json.',
            'Le soglie sono sperimentali: verificare ascoltando anche l’originale.',
@@ -576,10 +548,10 @@ def main():
         parser.error('OVERLAP_EDGE_THRESHOLD must be between 0 and ACTIVE')
     if not np.isfinite(OVERLAP_EDGE_MAX_MS) or OVERLAP_EDGE_MAX_MS<0:
         parser.error('OVERLAP_EDGE_MAX_MS must be finite and nonnegative')
-    if not np.isfinite(SAME_SPEAKER_EDGE_THRESHOLD) or not 0<=SAME_SPEAKER_EDGE_THRESHOLD<=ACTIVE:
-        parser.error('SAME_SPEAKER_EDGE_THRESHOLD must be between 0 and ACTIVE')
-    if not np.isfinite(SAME_SPEAKER_EDGE_MAX_MS) or SAME_SPEAKER_EDGE_MAX_MS<0:
-        parser.error('SAME_SPEAKER_EDGE_MAX_MS must be finite and nonnegative')
+    if not np.isfinite(SINGLE_SPEAKER_EDGE_THRESHOLD) or not 0<=SINGLE_SPEAKER_EDGE_THRESHOLD<=ACTIVE:
+        parser.error('SINGLE_SPEAKER_EDGE_THRESHOLD must be between 0 and ACTIVE')
+    if not np.isfinite(SINGLE_SPEAKER_EDGE_MAX_MS) or SINGLE_SPEAKER_EDGE_MAX_MS<0:
+        parser.error('SINGLE_SPEAKER_EDGE_MAX_MS must be finite and nonnegative')
     dest.parent.mkdir(parents=True,exist_ok=True)
     stage=Path(tempfile.mkdtemp(prefix=dest.name+'.in-progress-',dir=dest.parent))
     logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s',

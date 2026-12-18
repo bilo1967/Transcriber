@@ -76,9 +76,9 @@ NeMo gira in un processo separato, liberando la GPU prima di VoxLock e ASR.
 - Campione: target almeno 0,90, tutti gli altri al massimo 0,10; esclusi
   0,05 secondi ai bordi. Tratti ordinati dal più lungo, aggregati fino a 4 secondi.
 - Estrazione sui turni interi coinvolti in sovrapposizioni, estesi ai margini
-  secondo i parametri descritti sotto. Minimo campione iniziale: 1 secondo.
+  secondo i parametri descritti sotto. Si usa qualunque campione non vuoto.
 - Intervalli incerti, sovrapposizioni troppo brevi e sovrapposizioni senza
-  campione sufficiente restano silenziosi e sono segnalati in `processing.json`,
+  alcun campione vocale restano silenziosi e sono segnalati in `processing.json`,
   salvo i margini accettati ed elaborati dal separatore. Non sono copiati come
   tratti puliti.
 
@@ -101,12 +101,15 @@ La simultaneità effettiva è soltanto 8–10 s. Un turno lungo interrotto da pi
 interventi altrui viene selezionato una volta sola. La stessa regola vale se B
 comincia prima di A, finisce dopo A oppure è interamente contenuto nel turno di A.
 Una pausa del target termina invece il suo turno: una ripresa successiva viene
-classificata separatamente. La regola `SAME_SPEAKER_EDGE_*` resta dedicata ai
-bordi affacciati su una pausa senza turni intermedi di altri speaker.
+classificata separatamente. I segmenti puliti usano `SINGLE_SPEAKER_EDGE_*`
+su entrambi i lati, indipendentemente da chi parla prima o dopo.
 
 I campioni per VoxLock continuano a essere prelevati soltanto dalle parti pulite.
-Se il campione non basta, la separazione viene segnalata come irrisolta;
-restano utilizzabili i tratti già copiabili dall'originale.
+Non c'è una durata minima del campione: `REFERENCE_SECONDS` è soltanto il
+totale desiderato. Ogni campione non vuoto ottenuto dopo selezione e rifilatura
+viene passato al separatore. Se non esiste alcun campione, la separazione
+è segnalata come irrisolta (`missing_clean_reference`); restano utilizzabili
+i tratti già copiabili dall'originale.
 
 ### Estensione dei segmenti separati
 
@@ -127,7 +130,6 @@ Ogni confronto si applica al singolo frame, non alla media dell'intero segmento.
 | `OVERLAP_EDGE_THRESHOLD` | `0.15`: probabilità minima del solo target nei frame aggiunti ai bordi | Margini più selettivi, che possono fermarsi prima | Recupera anche code deboli, con maggior rischio di rumore |
 | `OVERLAP_EDGE_MAX_MS` | `175 ms per lato`: tetto all'estensione prima e dopo ciascun turno intero coinvolto in overlap | Permette margini più lunghi se la soglia regge | Limita i margini; zero disattiva l'estensione |
 | `REFERENCE_SECONDS` | `4 s`: totale desiderato del campione, concatenando i tratti puliti dal più lungo | Usa più materiale, se disponibile | Usa un campione più corto |
-| `MIN_REFERENCE_SECONDS` | `1 s`: durata minima del campione per autorizzare l'isolamento | Più speaker senza campione sufficiente e più overlap irrisolti | Accetta campioni più corti, meno rappresentativi |
 | `REFERENCE_TRIM_SECONDS` | `0.05 s per lato`: audio scartato ai bordi di ogni tratto candidato al campione | Evita maggiormente i cambi turno, riducendo il materiale | Conserva più materiale e bordi meno sicuri; zero non rifila |
 | `CONTEXT_SECONDS` | `0.50 s per lato`: audio in più passato a VoxLock oltre i margini conservati, poi scartato | Più contesto e lavoro, senza allungare direttamente il segmento reinserito | Meno contesto e lavoro; zero non aggiunge contesto |
 | `CROSSFADE_SECONDS` | `0.02 s per lato`: dissolvenza dentro i bordi estesi del segmento reinserito | Raccordo più graduale, ma attenuazione più lunga della voce | Raccordo più breve e potenzialmente brusco; zero disattiva il fade |
@@ -135,8 +137,8 @@ Ogni confronto si applica al singolo frame, non alla media dell'intero segmento.
 
 I dettagli sono commentati anche direttamente sopra ogni assegnazione nello
 script. Mantenere `0 <= CLEAN_OTHER < ACTIVE <= CLEAN_TARGET <= 1` e
-`0 <= OVERLAP_EDGE_THRESHOLD <= ACTIVE`. Per una configurazione utile,
-`MIN_REFERENCE_SECONDS` non deve superare `REFERENCE_SECONDS`.
+`0 <= OVERLAP_EDGE_THRESHOLD <= ACTIVE` e
+`0 <= SINGLE_SPEAKER_EDGE_THRESHOLD <= ACTIVE`.
 
 **Campione vocale e copia hanno criteri diversi.** `CLEAN_TARGET` e
 `CLEAN_OTHER` servono soltanto a scegliere il campione pulito per VoxLock.
@@ -178,26 +180,33 @@ nelle posizioni originali, conservando il fade sui bordi estesi.
 Il numero di chiamate dipende dalla modalità `--separation` descritta sotto.
 I criteri per selezionare i campioni vocali restano quelli indicati sopra.
 
-### Bordi interni tra turni dello stesso speaker
+### Margini di tutti i segmenti con un solo speaker
 
-La nuova regola riguarda la fine di un turno e l'inizio del successivo dello
-stesso speaker, soltanto se nella pausa non esiste alcun frame attivo di un
-altro speaker secondo `ACTIVE`. Non introduce una soglia aggiuntiva sulle
-probabilità degli altri speaker e non impone una durata massima della pausa.
+`SINGLE_SPEAKER_EDGE_*` sostituisce `SAME_SPEAKER_EDGE_*`. La regola si applica
+prima e dopo ogni segmento pulito, compreso il primo, l'ultimo o l'unico,
+indipendentemente dall'identità dello speaker precedente o successivo.
+Non richiede che esistano due turni dello stesso speaker e non controlla
+l'attività degli altri canali nei margini aggiunti.
 
 | Parametro | Default | Aumentandolo | Diminuendolo |
 | --- | --- | --- | --- |
-| `SAME_SPEAKER_EDGE_THRESHOLD` | `0.15`: probabilità minima del target nei frame aggiunti | Margini più selettivi, che possono fermarsi prima | Recupera anche code deboli, ma può conservare più rumore/musica |
-| `SAME_SPEAKER_EDGE_MAX_MS` | `175 ms per bordo interno`: fino a 175 ms dopo il primo turno e prima del successivo | Permette margini più lunghi, finché la soglia regge | Margini più corti; zero disattiva la regola |
+| `SINGLE_SPEAKER_EDGE_THRESHOLD` | `0.15`: probabilità minima del target nei frame aggiunti | Margini più selettivi, che possono fermarsi prima | Recupera anche code deboli, ma può conservare più rumore o altre voci |
+| `SINGLE_SPEAKER_EDGE_MAX_MS` | `175 ms per lato`: estensione massima prima e dopo ogni segmento pulito | Permette margini più lunghi, finché la soglia regge | Margini più corti; zero disattiva la regola |
 
 Con passo di 10 ms il limite di 175 ms consente 170 ms effettivi per lato.
-Si arresta al primo frame del target sotto soglia, senza saltare buchi. Se i
-margini si incontrano il tratto è continuo, altrimenti resta silenzio al centro.
-Non estende l'inizio del primo turno né la fine dell'ultimo turno del file.
-L'audio aggiunto viene copiato dall'originale oppure passato a Hush se abilitato;
-la selezione dei campioni vocali resta invariata. Le regioni separate con
-VoxLock hanno precedenza nel reinserimento. Gli intervalli aggiunti sono
-registrati per speaker in `same_speaker_margins` in `processing.json`.
+Si arresta al primo frame del target sotto soglia, senza saltare buchi, oppure
+ai limiti del file. Se i segmenti estesi si incontrano vengono uniti, altrimenti
+resta silenzio fra loro. L'audio aggiunto viene copiato dall'originale oppure
+passato a Hush se abilitato; la selezione dei campioni vocali resta invariata.
+
+I turni interi destinati a VoxLock mantengono soltanto i margini `OVERLAP_EDGE_*`:
+le due estensioni non si sommano alle loro parti localmente esclusive.
+Le regioni separate con VoxLock hanno precedenza nel reinserimento.
+Gli intervalli aggiunti sono registrati per speaker in `single_speaker_margins`
+in `processing.json` (al posto di `same_speaker_margins`).
+
+Aggiornare anche `defaults.json`: le chiavi `SAME_SPEAKER_*` sono state rinominate
+`SINGLE_SPEAKER_*` e `MIN_REFERENCE_SECONDS` è stato rimosso.
 
 ### Una chiamata VoxLock per speaker oppure per intervallo
 
@@ -211,7 +220,7 @@ anche da `SEPARATION_MODE` in cima allo script.
 - `split`: chiama VoxLock una volta per ogni intervallo esteso, come prima.
 - `none`: diagnostica senza VoxLock. Gli stessi intervalli estesi vengono riempiti
   con l’audio originale, comprese le altre voci; margini e fade restano applicati.
-  Non richiede un campione vocale sufficiente. Gli altri filtri, se abilitati,
+  Non richiede un campione vocale. Gli altri filtri, se abilitati,
   e l’ASR identificativa mantengono le proprie impostazioni.
 
 Le modalità split e merge scartano il contesto dopo la separazione, reinseriscono
@@ -229,7 +238,7 @@ Tutti gli intervalli in campioni sono `[inizio, fine)`, a 16000 Hz. In split,
 `output_extract_samples` è relativo al singolo output; in merge è relativo
 all'output concatenato. `joined_samples` descrive la concatenazione teorica
 anche in split, per facilitare il confronto. Zero chiamate se non ci sono
-overlap o manca un campione vocale sufficiente. In none le chiamate sono
+overlap o manca completamente un campione vocale. In none le chiamate sono
 sempre zero, anche con intervalli presenti; `input_seconds` e
 `transform_wall_seconds` sono zero. Le operazioni sono marcate
 `original_unseparated`. Il contesto e la concatenazione nella mappa sono teorici;
@@ -269,8 +278,8 @@ python3 experiments/diarization/diarize.py --separation none \
 In alternativa impostare `"SEPARATION_MODE": "none"` in `defaults.json`.
 Il default distribuito rimane `merge`. None mantiene le stesse maschere di
 selezione e i raccordi: non riempie i buchi attribuibili a soglie, segmentazione
-o criteri di copia. Per un confronto con VoxLock, usare uno speaker con campione
-sufficiente: nelle modalità split/merge l'assenza del campione impedisce la
+o criteri di copia. Per un confronto con VoxLock, usare uno speaker con un campione
+non vuoto: nelle modalità split/merge l'assenza del campione impedisce la
 separazione, mentre none può copiare ugualmente l'originale.
 
 Ogni traccia WAV ha esattamente il numero di campioni della conversione

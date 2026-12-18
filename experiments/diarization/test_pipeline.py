@@ -75,15 +75,20 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue((out/'README.txt').is_file()); self.assertFalse((out/'work').exists())
         self.assertLessEqual(report['speakers'][0]['reference_seconds'],d.REFERENCE_SECONDS)
 
-    def test_insufficient_reference_is_reported(self):
-        d.MIN_REFERENCE_SECONDS=10
+    def test_missing_reference_is_reported(self):
+        with np.load(self.prob) as archive: p=archive['probabilities'].copy()
+        p[p>=d.ACTIVE]=(d.ACTIVE+d.CLEAN_TARGET)/2  # Activity, but no clean reference frame.
+        np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
         out=self.pipeline(); data=json.loads((out/'processing.json').read_text())
         self.assertTrue(data['speakers'][0]['unresolved'])
+        self.assertEqual(data['speakers'][0]['unresolved'][0]['reason'],'missing_clean_reference')
         self.assertEqual(self.read(out/'speaker_01.wav')[round(2.2*d.RATE)],0)
 
     def test_none_copies_overlap_audio_without_separator_or_reference(self):
         from unittest.mock import patch
-        d.MIN_REFERENCE_SECONDS=d.REFERENCE_SECONDS+1
+        with np.load(self.prob) as archive: p=archive['probabilities'].copy()
+        p[p>=d.ACTIVE]=(d.ACTIVE+d.CLEAN_TARGET)/2
+        np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
         out=self.root/'diagnostic'; out.mkdir()
         with patch.object(d,'transform',side_effect=AssertionError('No separator expected')) as transform:
             d.pipeline(self.audio,out,self.prob,'none')
@@ -93,6 +98,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(report['separation_calls'],0)
         for speaker in report['speakers']:
             self.assertEqual(speaker['unresolved'],[])
+            self.assertEqual(speaker['reference_seconds'],0)
             self.assertEqual(speaker['separation']['input_seconds'],0)
             self.assertEqual(speaker['separation']['transform_wall_seconds'],0)
             methods=[op['method'] for op in speaker['operations']]
@@ -246,31 +252,31 @@ class PipelineTests(unittest.TestCase):
         core=np.zeros(12,dtype=bool); core[4:7]=True
         probabilities=np.full(12,.4)
         # 25 ms at 10 ms cadence permits only two complete frames per side.
-        grown=d.extend_overlap_edges(core,probabilities,.01,.3,25)
+        grown=d.extend_segment_edges(core,probabilities,.01,.3,25)
         np.testing.assert_array_equal(np.flatnonzero(grown),np.arange(2,9))
         for budget in (0,9):
-            np.testing.assert_array_equal(d.extend_overlap_edges(core,probabilities,.01,.3,budget),core)
+            np.testing.assert_array_equal(d.extend_segment_edges(core,probabilities,.01,.3,budget),core)
         probabilities[3]=.29; probabilities[8]=.29
-        grown=d.extend_overlap_edges(core,probabilities,.01,.3,150)
+        grown=d.extend_segment_edges(core,probabilities,.01,.3,150)
         np.testing.assert_array_equal(np.flatnonzero(grown),np.arange(4,8))
         np.testing.assert_array_equal(core,np.isin(np.arange(12),[4,5,6]))  # No mutation.
         # Core is retained even if its probabilities would fail the edge threshold.
         probabilities[:]=0
-        np.testing.assert_array_equal(d.extend_overlap_edges(core,probabilities,.01,.3,150),core)
+        np.testing.assert_array_equal(d.extend_segment_edges(core,probabilities,.01,.3,150),core)
 
     def test_edge_growth_merges_touching_ranges_and_clips_at_file_edges(self):
         core=np.zeros(16,dtype=bool); core[3:5]=True; core[9:11]=True
-        grown=d.extend_overlap_edges(core,np.full(16,.3),.01,.3,20)
+        grown=d.extend_segment_edges(core,np.full(16,.3),.01,.3,20)
         self.assertEqual(d.spans(grown,.01,1),[(.01,.13)])
         core[:]=False; core[:2]=True; core[-2:]=True
-        grown=d.extend_overlap_edges(core,np.full(16,.3),.01,.3,150)
+        grown=d.extend_segment_edges(core,np.full(16,.3),.01,.3,150)
         self.assertTrue(grown.all())
-        self.assertFalse(d.extend_overlap_edges(np.zeros(16,bool),np.ones(16),.01,.3,150).any())
+        self.assertFalse(d.extend_segment_edges(np.zeros(16,bool),np.ones(16),.01,.3,150).any())
 
-    def test_same_speaker_margins_are_copied_and_reported(self):
+    def test_single_speaker_margins_are_copied_and_reported(self):
         p=np.zeros((800,2),dtype=np.float32)
         p[:200,0]=self.speech;p[400:600,0]=self.speech
-        p[200:400,0]=(d.SAME_SPEAKER_EDGE_THRESHOLD+d.ACTIVE)/2
+        p[200:400,0]=(d.SINGLE_SPEAKER_EDGE_THRESHOLD+d.ACTIVE)/2
         p[200:400,1]=self.uncertain_other  # Other is not ACTIVE, despite > CLEAN_OTHER.
         np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
         out=self.pipeline();track=self.read(out/'speaker_01.wav')
@@ -278,31 +284,75 @@ class PipelineTests(unittest.TestCase):
         self.assertAlmostEqual(track[round(3.95*d.RATE)],.4,places=3)
         self.assertEqual(track[round(3.*d.RATE)],0)
         report=json.loads((out/'processing.json').read_text())
-        margin=np.floor(d.SAME_SPEAKER_EDGE_MAX_MS/10+1e-9)*.01
-        np.testing.assert_allclose(report['speakers'][0]['same_speaker_margins'],[[2.,2.+margin],[4.-margin,4.]])
+        margin=np.floor(d.SINGLE_SPEAKER_EDGE_MAX_MS/10+1e-9)*.01
+        np.testing.assert_allclose(report['speakers'][0]['single_speaker_margins'],[[2.,2.+margin],[4.-margin,4.]])
         self.assertEqual(report['separation_calls'],0)
 
-    def test_same_speaker_edges_long_pause_barriers_and_other_turns(self):
-        active=np.zeros((100,2),bool); active[10:20,0]=True; active[80:90,0]=True
+    def test_single_speaker_margins_extend_outer_edges_and_stop_at_probability_barriers(self):
+        core=np.zeros(100,bool); core[10:20]=True; core[80:90]=True
         probabilities=np.full(100,.2)
-        edges=d.same_speaker_edges(active,probabilities,0,.01,.15,175)
-        expected=np.r_[np.arange(20,37),np.arange(63,80)]
+        edges=d.extend_segment_edges(core,probabilities,.01,.15,175) & ~core
+        expected=np.r_[np.arange(0,10),np.arange(20,37),np.arange(63,80),np.arange(90,100)]
         np.testing.assert_array_equal(np.flatnonzero(edges),expected)
         self.assertFalse(edges[50])  # Long pause retains a silent center.
-        self.assertFalse(edges[:10].any());self.assertFalse(edges[90:].any())
-        probabilities[22]=.1;probabilities[77]=.1
-        edges=d.same_speaker_edges(active,probabilities,0,.01,.15,175)
-        np.testing.assert_array_equal(np.flatnonzero(edges),[20,21,78,79])
-        active[50,1]=True  # Even a distant other-speaker turn blocks this rule.
-        self.assertFalse(d.same_speaker_edges(active,probabilities,0,.01,.15,175).any())
-        self.assertFalse(d.same_speaker_edges(active,probabilities,0,.01,.15,0).any())
+        probabilities[22]=.1; probabilities[77]=.1
+        edges=d.extend_segment_edges(core,probabilities,.01,.15,175) & ~core
+        expected=np.r_[np.arange(0,10),[20,21,78,79],np.arange(90,100)]
+        np.testing.assert_array_equal(np.flatnonzero(edges),expected)
+        self.assertFalse((d.extend_segment_edges(core,probabilities,.01,.15,0) & ~core).any())
 
-    def test_same_speaker_edges_meet_and_no_probability_threshold_for_others(self):
-        active=np.zeros((30,2),bool);active[:10,0]=True;active[20:,0]=True
-        # No other ACTIVE frames; the helper does not impose CLEAN_OTHER.
-        edges=d.same_speaker_edges(active,np.full(30,.2),0,.01,.15,100)
+    def test_single_speaker_edges_meet(self):
+        core=np.zeros(30,bool); core[:10]=True; core[20:]=True
+        edges=d.extend_segment_edges(core,np.full(30,.2),.01,.15,100) & ~core
         self.assertTrue(edges[10:20].all())
-        self.assertFalse(edges[:10].any());self.assertFalse(edges[20:].any())
+        self.assertFalse(edges[:10].any()); self.assertFalse(edges[20:].any())
+
+    def test_isolated_clean_segment_gets_margins_despite_different_neighbors(self):
+        p=np.zeros((800,2),dtype=np.float32)
+        p[100:200,0]=self.speech
+        p[50:100,0]=(d.SINGLE_SPEAKER_EDGE_THRESHOLD+d.ACTIVE)/2
+        p[200:250,0]=(d.SINGLE_SPEAKER_EDGE_THRESHOLD+d.ACTIVE)/2
+        p[:100,1]=self.speech; p[200:,1]=self.speech
+        np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
+        out=self.pipeline(); track=self.read(out/'speaker_01.wav')
+        report=json.loads((out/'processing.json').read_text())
+        speaker=report['speakers'][0]
+        margin=np.floor(d.SINGLE_SPEAKER_EDGE_MAX_MS/10+1e-9)*.01
+        np.testing.assert_allclose(speaker['single_speaker_margins'],[[1.-margin,1.],[2.,2.+margin]])
+        self.assertEqual(report['separation_calls'],0)
+        self.assertAlmostEqual(track[round(.95*d.RATE)],.4,places=3)
+        self.assertAlmostEqual(track[round(2.05*d.RATE)],.4,places=3)
+        self.assertEqual(track[round(.80*d.RATE)],0)
+        self.assertEqual(track[round(2.20*d.RATE)],0)
+
+    def test_overlap_turn_does_not_add_single_speaker_margins(self):
+        d.SINGLE_SPEAKER_EDGE_THRESHOLD=0; d.SINGLE_SPEAKER_EDGE_MAX_MS=500
+        with np.load(self.prob) as archive: p=archive['probabilities'].copy()
+        p[300:350,0]=self.margin_probability
+        np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
+        out=self.pipeline(); track=self.read(out/'speaker_01.wav')
+        report=json.loads((out/'processing.json').read_text())
+        margin=np.floor(d.OVERLAP_EDGE_MAX_MS/10+1e-9)*.01
+        np.testing.assert_allclose(report['speakers'][0]['separation_ranges'],[[0.,3.+margin]])
+        self.assertEqual(track[round(3.30*d.RATE)],0)
+
+    def test_short_nonempty_reference_is_passed_to_separator(self):
+        p=np.zeros((800,2),dtype=np.float32)
+        p[:300,0]=(d.ACTIVE+d.CLEAN_TARGET)/2
+        p[20:32,0]=self.speech  # 120 ms clean, 20 ms remain after the default trim.
+        p[200:250,1]=self.speech; p[400:700,1]=self.speech
+        np.savez_compressed(self.prob,probabilities=p,seconds_per_frame=.01)
+        for mode in ('split','merge'):
+            with self.subTest(mode=mode):
+                out=self.root/mode; out.mkdir(); d.pipeline(self.audio,out,self.prob,mode)
+                report=json.loads((out/'processing.json').read_text())
+                speaker=report['speakers'][0]
+                self.assertAlmostEqual(speaker['reference_seconds'],.02,places=4)
+                self.assertEqual(speaker['separation']['calls'],1)
+                self.assertEqual(speaker['unresolved'],[])
+                self.assertAlmostEqual(self.read(out/'speaker_01.wav')[round(2.2*d.RATE)],.1,places=3)
+                with wave.open(str(out/'references/speaker_01.wav'),'rb') as ref:
+                    self.assertEqual(ref.getnframes(),round(.02*d.RATE))
 
     def test_merge_and_split_mapping_with_clipped_and_duplicate_contexts(self):
         from unittest.mock import patch
